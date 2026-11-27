@@ -413,7 +413,7 @@ mark{background:var(--amber);color:var(--ink);border-radius:2px;padding:0 1px}
 
 /* Formatting toolbar: groups of small buttons, wraps on narrow screens */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--surface-card); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); flex-shrink: 0; }
-.toolbar-group { display: flex; flex-wrap: wrap; gap: 4px; }
+.toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .toolbar-sep { width: 1px; height: 22px; background: var(--border); margin: 0 6px; }
 
 /* Editor | preview side by side; data-view picks Edit only / Split / Preview only */

@@ -73,6 +73,8 @@ export async function render(root, App) {
         </div>
     `;
 
+    let savedSigSpec = '';
+
     // ------------------------------------------------------------------
     // PARSER CONSTANTS & LOGIC
     // ------------------------------------------------------------------
@@ -248,7 +250,11 @@ export async function render(root, App) {
     function renderFooter(text) { return `<div class="ec-faint" style="margin:0;padding-top:18px;border-top:1px solid ${EY_BORDER};font-family:${FONT};font-size:11px;line-height:18px;mso-line-height-rule:exactly;color:${EY_FAINT};">${text}</div>`; }
     function renderSignature(spec) {
         const parts = (spec || '').split('|').map(s => s.trim());
-        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding-top:18px;background-color:#FFFFFF;font-size:13px;line-height:18px;mso-line-height-rule:exactly;border:none;border-top:1px solid ${EY_BORDER};mso-border-left-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;"><div class="ec-text" style="font-family:${FONT};font-size:13px;line-height:18px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${escapeHtml(parts[0]||'')} | ${escapeHtml(parts[1]||'')} | ${escapeHtml(parts[2]||'')}</div><div class="ec-text" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3]||'')}</div><div class="ec-muted" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_MUTED};padding-top:2px;">Mobile: ${escapeHtml(parts[4]||'')} | ${escapeHtml(parts[5]||'')}</div></td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
+        const topLine = [parts[0], parts[1], parts[2]].filter(Boolean).map(escapeHtml).join(' | ');
+        const companyLine = parts[3] ? `<div class="ec-text" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3])}</div>` : '';
+        const contactItems = [parts[4] ? `Mobile: ${escapeHtml(parts[4])}` : '', parts[5] ? escapeHtml(parts[5]) : ''].filter(Boolean).join(' | ');
+        const contactLine = contactItems ? `<div class="ec-muted" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_MUTED};padding-top:2px;">${contactItems}</div>` : '';
+        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding-top:18px;background-color:#FFFFFF;font-size:13px;line-height:18px;mso-line-height-rule:exactly;border:none;border-top:1px solid ${EY_BORDER};mso-border-left-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;">${topLine ? `<div class="ec-text" style="font-family:${FONT};font-size:13px;line-height:18px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${topLine}</div>` : ''}${companyLine}${contactLine}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
     function renderDayBadgeImg(day) {
@@ -294,7 +300,7 @@ export async function render(root, App) {
         if (m = block.match(/^\[\[\s*footer\s*:([\s\S]*)\]\]\s*$/i)) return renderFooter(parseInline(m[1].trim()));
         if (m = block.match(/^\[\[\s*calendar\s*:([\s\S]*)\]\]\s*$/i)) return renderCalendar(m[1].trim());
         
-        if (m = block.match(/^\[\[\s*signature\s*(?::([\s\S]*))?\]\]\s*$/i)) return renderSignature(m[1] ? m[1].trim() : '');
+        if (m = block.match(/^\[\[\s*signature\s*(?::([\s\S]*))?\]\]\s*$/i)) return renderSignature(m[1] ? m[1].trim() : savedSigSpec);
         
         if (lines.length === 1 && /^-{3,}$/.test(first)) return renderDivider();
         if (m = first.match(/^(#{1,3})\s+(.*)$/)) return renderHeading(m[1].length, parseInline(m[2]));
@@ -442,6 +448,10 @@ export async function render(root, App) {
     const DRAFT_KEY = 'email_composer_draft';
     const LAYOUT_KEY = 'email_composer_layout';
     let currentLayout = (await App.Store.get(LAYOUT_KEY)) === 'normal' ? 'normal' : 'newsletter';
+    const savedSig = (await App.Store.get('ec_signature')) || {};
+    const savedSigParts = [savedSig.name, savedSig.rank, savedSig.dept, savedSig.company, savedSig.cell, savedSig.email];
+    savedSigSpec = savedSigParts.some(Boolean) ? savedSigParts.map(s => s || '').join(' | ') : '';
+
     let saveTimer = null, statusTimer = null;
     function scheduleSave() {
         clearTimeout(saveTimer);
@@ -512,7 +522,7 @@ export async function render(root, App) {
         divider: () => insertBlock('---'), link: () => insertBlock('[Label](https://url)'),
         logo: () => insertBlock('[[logo: Title]]'), button: () => insertBlock('[[button: Label | https://url]]'),
         note: () => insertBlock('[[note: Text]]'), footer: () => insertBlock('[[footer: Text]]'),
-        calendar: () => insertBlock('[[calendar: 2026-01]]'), signature: () => insertBlock('[[signature: Name | Rank | Dept | Company | Cell | Email]]')
+        calendar: () => insertBlock('[[calendar: 2026-01]]'), signature: () => insertBlock(`[[signature: ${savedSigSpec || 'Name | Rank | Dept | Company | Cell | Email'}]]`)
     };
 
     root.addEventListener('click', e => {

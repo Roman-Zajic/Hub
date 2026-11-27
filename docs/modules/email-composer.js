@@ -167,26 +167,26 @@ export async function render(root, App) {
     }
 
     function presTable(inner, style, attrs = '') {
-        return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" ${attrs} style="border-collapse:collapse;border-spacing:0;mso-table-lspace:0pt;mso-table-rspace:0pt;border:0;${style || ''}">${inner}</table>`;
+        return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" ${attrs} style="border-collapse:collapse;border-spacing:0;mso-table-lspace:0pt;mso-table-rspace:0pt;border:none;mso-border-alt:none;${style || ''}">${inner}</table>`;
     }
 
     function renderLogo(title) {
         const imgTag = logoPngDataUrl ? `<img src="${logoPngDataUrl}" width="34" height="35" alt="EY" style="display:block;border:0;outline:none;">` : EY_LOGO_SVG;
-        const titleCell = title ? `<td class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="padding-left:16px;vertical-align:middle;font-family:${FONT};font-size:16px;font-weight:700;color:#FFFFFF;background-color:${EY_DARK};border:0;">${escapeHtml(title)}</td>` : '';
-        const inner = presTable(`<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="vertical-align:middle;background-color:${EY_DARK};border:0;">${imgTag}</td>${titleCell}</tr>`, `background-color:${EY_DARK};`, `class="ec-dark" bgcolor="${EY_DARK}"`);
-        const cell = `<td class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};border:0;border-left-width:6px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:22px 26px;">${inner}</td>`;
+        const titleCell = title ? `<td class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="padding-left:16px;vertical-align:middle;font-family:${FONT};font-size:16px;line-height:24px;mso-line-height-rule:exactly;font-weight:700;color:#FFFFFF;background-color:${EY_DARK};border:none;">${escapeHtml(title)}</td>` : '';
+        const inner = presTable(`<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="vertical-align:middle;font-size:0;line-height:0;background-color:${EY_DARK};border:none;">${imgTag}</td>${titleCell}</tr>`, `background-color:${EY_DARK};`, `class="ec-dark" bgcolor="${EY_DARK}"`);
+        const cell = `<td class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};border:none;border-left-width:6px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:24px 28px;font-size:16px;line-height:24px;mso-line-height-rule:exactly;">${inner}</td>`;
         return presTable(`<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};">${cell}</tr>`, `width:100%;background-color:${EY_DARK};`, `class="ec-dark" bgcolor="${EY_DARK}"`);
     }
 
     function renderHeading(level, text) {
         if (level === 1) return `<h1 class="ec-text" style="margin:0;font-family:${FONT};font-size:25px;line-height:33px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${text}</h1>`;
         if (level === 2) return `<h2 class="ec-text" style="margin:28px 0 0;font-family:${FONT};font-size:18px;line-height:24px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};border-bottom-width:2px;border-bottom-style:solid;border-bottom-color:${EY_YELLOW};padding-bottom:7px;">${text}</h2>`;
-        return `<div class="ec-muted" style="margin:22px 0 0;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${EY_MUTED};">${text}</div>`;
+        return `<div class="ec-muted" style="margin:22px 0 0;font-family:${FONT};font-size:11px;line-height:16px;mso-line-height-rule:exactly;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${EY_MUTED};">${text}</div>`;
     }
 
     function renderParagraph(text) { return `<p class="ec-text" style="margin:0;font-family:${FONT};font-size:15px;line-height:25px;mso-line-height-rule:exactly;color:${EY_TEXT};">${text}</p>`; }
-    function renderQuote(text) { return presTable(`<tr class="ec-quote" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};"><td class="ec-quote ec-muted" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};border:0;border-left-width:3px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:12px 18px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_MUTED};font-style:italic;">${text}</td></tr>`, `width:100%;background-color:${EY_QUOTE_BG};`, `class="ec-quote" bgcolor="${EY_QUOTE_BG}"`); }
-    function renderNote(text) { return presTable(`<tr class="ec-note" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};"><td class="ec-note ec-text" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};border:0;border-left-width:4px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:14px 16px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_DARK};">${text}</td></tr>`, `width:100%;background-color:${EY_NOTE_BG};`, `class="ec-note" bgcolor="${EY_NOTE_BG}"`); }
+    function renderQuote(text) { return presTable(`<tr class="ec-quote" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};"><td class="ec-quote ec-muted" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};border:none;border-left-width:3px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:12px 18px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_MUTED};font-style:italic;">${text}</td></tr>`, `width:100%;background-color:${EY_QUOTE_BG};`, `class="ec-quote" bgcolor="${EY_QUOTE_BG}"`); }
+    function renderNote(text) { return presTable(`<tr class="ec-note" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};"><td class="ec-note ec-text" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};border:none;border-left-width:4px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:14px 16px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_DARK};">${text}</td></tr>`, `width:100%;background-color:${EY_NOTE_BG};`, `class="ec-note" bgcolor="${EY_NOTE_BG}"`); }
 
     function renderBulletMarkerImg() {
         const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
@@ -203,18 +203,18 @@ export async function render(root, App) {
 
     function renderList(items, ordered) {
         const rows = items.map((item, idx) => {
-            const padBottom = idx === items.length - 1 ? '0' : '10px';
+            const padBottom = idx === items.length - 1 ? '0' : '12px';
             const marker = ordered ? renderNumberBadgeImg(idx + 1) : renderBulletMarkerImg();
-            return `<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell ec-text" valign="top" bgcolor="#FFFFFF" style="vertical-align:top;background-color:#FFFFFF;border:0;font-family:${FONT};font-size:15px;line-height:24px;mso-line-height-rule:exactly;color:${EY_TEXT};padding:0 0 ${padBottom} 30px;text-indent:-30px;">${marker}&nbsp;&nbsp;${item}</td></tr>`;
+            return `<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell ec-text" valign="top" bgcolor="#FFFFFF" style="vertical-align:top;background-color:#FFFFFF;border:none;mso-border-alt:none;font-family:${FONT};font-size:15px;line-height:24px;mso-line-height-rule:exactly;color:${EY_TEXT};padding:0 0 ${padBottom} 30px;text-indent:-30px;">${marker}&nbsp;&nbsp;${item}</td></tr>`;
         }).join('');
         return presTable(rows, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
-    function renderDivider() { return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" align="center" bgcolor="#FFFFFF" style="padding:0;background-color:#FFFFFF;border:0;">${presTable('<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:0;border:0;border-top-width:3px;border-top-style:solid;border-top-color:#D5D5DA;">&nbsp;</td></tr>', 'width:90%;margin:0 auto;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"'); }
+    function renderDivider() { return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" align="center" bgcolor="#FFFFFF" style="padding:0;font-size:0;line-height:0;background-color:#FFFFFF;border:none;">${presTable('<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:0;border:none;border-top-width:3px;border-top-style:solid;border-top-color:#D5D5DA;mso-border-bottom-alt:none;mso-border-left-alt:none;mso-border-right-alt:none;">&nbsp;</td></tr>', 'width:90%;margin:0 auto;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"'); }
 
     function renderButton(label, url) {
-        const link = `<a href="${safeUrl(url)}" target="_blank" class="ec-yellow ec-text" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:14px;font-weight:700;color:${EY_DARK};background-color:${EY_YELLOW};text-decoration:none;text-align:center;letter-spacing:.4px;text-transform:uppercase;">${escapeHtml(label || 'Click Here')}</a>`;
-        return presTable(`<tr class="ec-yellow" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};"><td class="ec-yellow" align="center" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};border:0;">${link}</td></tr>`, `background-color:${EY_YELLOW};`, `class="ec-yellow" bgcolor="${EY_YELLOW}"`) + '<div style="clear:both;line-height:0;font-size:0;">&nbsp;</div>';
+        const link = `<a href="${safeUrl(url)}" target="_blank" class="ec-yellow ec-text" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${EY_DARK};background-color:${EY_YELLOW};text-decoration:none;text-align:center;letter-spacing:.4px;text-transform:uppercase;">${escapeHtml(label || 'Click Here')}</a>`;
+        return presTable(`<tr class="ec-yellow" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};"><td class="ec-yellow" align="center" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};font-size:14px;line-height:20px;mso-line-height-rule:exactly;border:none;mso-border-alt:none;">${link}</td></tr>`, `background-color:${EY_YELLOW};`, `class="ec-yellow" bgcolor="${EY_YELLOW}"`) + '<div style="clear:both;line-height:0;font-size:0;">&nbsp;</div>';
     }
 
     function renderTable(content) {
@@ -230,14 +230,14 @@ export async function render(root, App) {
         if (!cells.length) return '';
         const colCount = Math.max(...cells.map(r => r.length));
         const padRow = r => { const out = r.slice(); while (out.length < colCount) out.push(''); return out; };
-        const headStyle = `background-color:${EY_DARK};color:${EY_YELLOW};font-family:${FONT};font-size:12px;font-weight:700;text-transform:uppercase;padding:11px 14px;border:0;border-top:0;border-left:0;border-right:0;border-bottom:2px solid ${EY_YELLOW};`;
+        const headStyle = `background-color:${EY_DARK};color:${EY_YELLOW};font-family:${FONT};font-size:12px;line-height:16px;mso-line-height-rule:exactly;font-weight:700;text-transform:uppercase;padding:12px 16px;border:none;border-top:none;border-left:none;border-right:none;border-bottom:2px solid ${EY_YELLOW};mso-border-top-alt:none;mso-border-left-alt:none;mso-border-right-alt:none;`;
         let rows = `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};">` +
             padRow(cells[0]).map(h => `<td class="ec-dark ec-on-dark-yellow" valign="middle" bgcolor="${EY_DARK}" style="${headStyle}">${h ? parseInline(h) : '&nbsp;'}</td>`).join('') +
             '</tr>';
         cells.slice(1).forEach((row, i) => {
             const bg = i % 2 === 0 ? '#FFFFFF' : '#F6F6F7';
             const cls = i % 2 === 0 ? 'ec-row-even' : 'ec-row-odd';
-            const bodyStyle = `background-color:${bg};color:${EY_TEXT};font-family:${FONT};font-size:14px;padding:10px 14px;border:0;border-top:0;border-left:0;border-right:0;border-bottom:1px solid ${EY_BORDER};`;
+            const bodyStyle = `background-color:${bg};color:${EY_TEXT};font-family:${FONT};font-size:14px;line-height:20px;mso-line-height-rule:exactly;padding:12px 16px;border:none;border-top:none;border-left:none;border-right:none;border-bottom:1px solid ${EY_BORDER};mso-border-top-alt:none;mso-border-left-alt:none;mso-border-right-alt:none;`;
             rows += `<tr class="${cls}" bgcolor="${bg}" style="background-color:${bg};">` +
                 padRow(row).map(c => `<td class="${cls} ec-text" valign="middle" bgcolor="${bg}" style="${bodyStyle}">${c ? parseInline(c) : '&nbsp;'}</td>`).join('') +
                 '</tr>';
@@ -245,10 +245,10 @@ export async function render(root, App) {
         return presTable(rows, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
-    function renderFooter(text) { return `<div class="ec-faint" style="margin:0;padding-top:18px;border-top:1px solid ${EY_BORDER};font-family:${FONT};font-size:11px;line-height:18px;color:${EY_FAINT};">${text}</div>`; }
+    function renderFooter(text) { return `<div class="ec-faint" style="margin:0;padding-top:18px;border-top:1px solid ${EY_BORDER};font-family:${FONT};font-size:11px;line-height:18px;mso-line-height-rule:exactly;color:${EY_FAINT};">${text}</div>`; }
     function renderSignature(spec) {
         const parts = (spec || '').split('|').map(s => s.trim());
-        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding-top:18px;background-color:#FFFFFF;border:0;border-top:1px solid ${EY_BORDER};"><div class="ec-text" style="font-family:${FONT};font-size:13px;font-weight:700;color:${EY_DARK};">${escapeHtml(parts[0]||'')} | ${escapeHtml(parts[1]||'')} | ${escapeHtml(parts[2]||'')}</div><div class="ec-text" style="font-family:${FONT};font-size:12px;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3]||'')}</div><div class="ec-muted" style="font-family:${FONT};font-size:12px;color:${EY_MUTED};padding-top:2px;">Mobile: ${escapeHtml(parts[4]||'')} | ${escapeHtml(parts[5]||'')}</div></td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
+        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding-top:18px;background-color:#FFFFFF;font-size:13px;line-height:18px;mso-line-height-rule:exactly;border:none;border-top:1px solid ${EY_BORDER};mso-border-left-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;"><div class="ec-text" style="font-family:${FONT};font-size:13px;line-height:18px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${escapeHtml(parts[0]||'')} | ${escapeHtml(parts[1]||'')} | ${escapeHtml(parts[2]||'')}</div><div class="ec-text" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3]||'')}</div><div class="ec-muted" style="font-family:${FONT};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:${EY_MUTED};padding-top:2px;">Mobile: ${escapeHtml(parts[4]||'')} | ${escapeHtml(parts[5]||'')}</div></td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
     function renderDayBadgeImg(day) {
@@ -271,17 +271,17 @@ export async function render(root, App) {
         for (let d = 1; d <= daysInMonth; d++) { week.push(d); if (week.length === 7) { weeks.push(week); week = []; } }
         if (week.length) { while (week.length < 7) week.push(null); weeks.push(week); }
 
-        const titleRow = `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td colspan="7" class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};padding:8px 10px;text-align:center;font-family:${FONT};font-size:13px;font-weight:700;color:#FFFFFF;border:0;border-bottom:3px solid ${EY_YELLOW};">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month-1]} ${year}</td></tr>`;
-        const headerRow = `<tr class="ec-cal-head" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};">` + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(l => `<td width="56" align="center" class="ec-cal-head ec-muted" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};color:${EY_MUTED};font-family:${FONT};font-size:10px;font-weight:700;text-transform:uppercase;padding:5px 2px;border:1px solid ${EY_BORDER};">${l}</td>`).join('') + '</tr>';
+        const titleRow = `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td colspan="7" class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};padding:8px 10px;text-align:center;font-family:${FONT};font-size:13px;line-height:20px;mso-line-height-rule:exactly;font-weight:700;color:#FFFFFF;border:none;border-bottom:3px solid ${EY_YELLOW};mso-border-top-alt:none;mso-border-left-alt:none;mso-border-right-alt:none;">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month-1]} ${year}</td></tr>`;
+        const headerRow = `<tr class="ec-cal-head" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};">` + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(l => `<td width="56" align="center" class="ec-cal-head ec-muted" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};color:${EY_MUTED};font-family:${FONT};font-size:10px;line-height:14px;mso-line-height-rule:exactly;font-weight:700;text-transform:uppercase;padding:5px 2px;border:1px solid ${EY_BORDER};">${l}</td>`).join('') + '</tr>';
         const bodyRows = weeks.map(wr => `<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;">` + wr.map((day, i) => {
-            if (!day) return `<td width="56" height="34" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;border:1px solid ${EY_BORDER};">&nbsp;</td>`;
+            if (!day) return `<td width="56" height="34" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:0;border:1px solid ${EY_BORDER};">&nbsp;</td>`;
             const isWknd = (i === 5 || i === 6);
             const bg = isWknd ? '#D9D9DC' : '#F4F4F5';
             const cls = isWknd ? 'ec-cal-wknd' : 'ec-cal-day';
             const hl = highlightSet.has(day);
-            return `<td width="56" align="center" valign="middle" height="34" class="${cls} ec-cal-num" bgcolor="${bg}" style="background-color:${bg};font-family:${FONT};${hl?'':'font-size:13px;'}color:#000000;border:1px solid ${EY_BORDER};">${hl ? renderDayBadgeImg(day) : day}</td>`;
+            return `<td width="56" align="center" valign="middle" height="34" class="${cls} ec-cal-num" bgcolor="${bg}" style="background-color:${bg};font-family:${FONT};${hl?'font-size:0;line-height:0;':'font-size:13px;line-height:26px;mso-line-height-rule:exactly;'}color:#000000;border:1px solid ${EY_BORDER};">${hl ? renderDayBadgeImg(day) : day}</td>`;
         }).join('') + '</tr>').join('');
-        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td align="center" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;border:0;">${presTable(titleRow + headerRow + bodyRows, 'width:392px;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
+        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td align="center" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:13px;line-height:20px;border:none;">${presTable(titleRow + headerRow + bodyRows, 'width:392px;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
     function renderBlock(block) {
@@ -319,7 +319,7 @@ export async function render(root, App) {
         while (segments.length && segments[0].type === 'blank') segments.shift();
         while (segments.length && segments[segments.length - 1].type === 'blank') segments.pop();
 
-        if (!segments.length) return { logo: '', content: `<p class="ec-faint" style="text-align:center;color:${EY_FAINT};padding:40px 0;font-family:${FONT};">Start typing...</p>` };
+        if (!segments.length) return { logo: '', content: `<p class="ec-faint" style="text-align:center;color:${EY_FAINT};padding:40px 0;font-family:${FONT};font-size:15px;line-height:24px;">Start typing...</p>` };
 
         let logoHtml = '', logoUsed = false;
         const renderedBlocks = [], gapAfter = [];
@@ -334,9 +334,9 @@ export async function render(root, App) {
         renderedBlocks.forEach((html, idx) => {
             content += html;
             if (idx < renderedBlocks.length - 1) {
-                content += presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" height="16" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:16px;mso-line-height-rule:exactly;height:16px;padding:0;border:0;">&nbsp;</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
+                content += presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" height="16" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:16px;mso-line-height-rule:exactly;height:16px;padding:0;border:none;mso-border-alt:none;">&nbsp;</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
                 const extra = (gapAfter[idx] || 1) - 1;
-                if (extra > 0) content += `<div class="ec-surface-cell" style="line-height:25px;background-color:#FFFFFF;">${'<br>'.repeat(extra)}</div>`;
+                if (extra > 0) content += `<div class="ec-surface-cell" style="font-size:15px;line-height:24px;mso-line-height-rule:exactly;background-color:#FFFFFF;">${'<br>'.repeat(extra)}</div>`;
             }
         });
         return { logo: logoHtml, content };
@@ -372,10 +372,11 @@ export async function render(root, App) {
             '[data-ogsb] .ec-cal-num,[data-ogsc] .ec-cal-num{color:#000000 !important;}'
         ].join('');
 
-        const logoRow = parsed.logo ? `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="padding:0;background-color:${EY_DARK};border:0;">${parsed.logo}</td></tr>` : '';
-        const card = `<table role="presentation" class="ec-surface" ${cardWidthAttr} cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="${cardWidthStyle}background-color:#FFFFFF;border-collapse:collapse;border-spacing:0;border:0;">${logoRow}<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding:${contentPad};background-color:#FFFFFF;border:0;">${parsed.content}</td></tr></table>`;
+        const msoFix = '<!--[if gt mso 15]><style type="text/css" media="all">table,tr,td{border-collapse:collapse;}tr{font-size:0;line-height:0;border-collapse:collapse;}</style><![endif]-->';
+        const logoRow = parsed.logo ? `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="padding:0;font-size:16px;line-height:24px;background-color:${EY_DARK};border:none;mso-border-alt:none;">${parsed.logo}</td></tr>` : '';
+        const card = `<table role="presentation" class="ec-surface" ${cardWidthAttr} cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="${cardWidthStyle}background-color:#FFFFFF;border-collapse:collapse;border-spacing:0;border:none;mso-border-alt:none;">${logoRow}<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding:${contentPad};font-size:15px;line-height:24px;mso-line-height-rule:exactly;background-color:#FFFFFF;border:none;mso-border-alt:none;">${parsed.content}</td></tr></table>`;
 
-        return `<!DOCTYPE html><html lang="en" style="background-color:${outerBg};color-scheme:light only;"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${escapeHtml(subject || 'Email')}</title><style>${darkLockCss}</style></head><body bgcolor="${outerBg}" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><div class="ec-root" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><table role="presentation" class="${outerCls}" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${outerBg}" style="width:100%;background-color:${outerBg};font-family:${FONT};border-collapse:collapse;border-spacing:0;border:0;"><tr class="${outerCls}" bgcolor="${outerBg}" style="background-color:${outerBg};"><td class="${outerCls}" align="${isNormal ? 'left' : 'center'}" bgcolor="${outerBg}" style="background-color:${outerBg};padding:${outerPad};border:0;">${card}</td></tr></table></div></body></html>`;
+        return `<!DOCTYPE html><html lang="en" style="background-color:${outerBg};color-scheme:light only;"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${escapeHtml(subject || 'Email')}</title><style>${darkLockCss}</style>${msoFix}</head><body bgcolor="${outerBg}" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><div class="ec-root" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><table role="presentation" class="${outerCls}" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${outerBg}" style="width:100%;background-color:${outerBg};font-family:${FONT};border-collapse:collapse;border-spacing:0;border:none;mso-border-alt:none;"><tr class="${outerCls}" bgcolor="${outerBg}" style="background-color:${outerBg};"><td class="${outerCls}" align="${isNormal ? 'left' : 'center'}" bgcolor="${outerBg}" style="background-color:${outerBg};padding:${outerPad};font-size:15px;line-height:24px;border:none;mso-border-alt:none;">${card}</td></tr></table></div></body></html>`;
     }
 
     // ------------------------------------------------------------------

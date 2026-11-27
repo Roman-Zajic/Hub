@@ -100,12 +100,19 @@ async function initSettings() {
     const modBtn = document.getElementById('set-modules-btn');
     const modMenu = document.getElementById('set-modules-menu');
     const modLabelEl = document.getElementById('set-modules-label');
+    const secNotes = document.getElementById('set-sec-notes');
+    const secWorkNotes = document.getElementById('set-sec-work-notes');
+    const secEmail = document.getElementById('set-sec-email-composer');
 
     // Modules dropdown: one checkbox per module; the choice is stored in this browser only (= per device)
     const pickedModules = () => [...modMenu.querySelectorAll('input:checked')].map(i => i.value);
     function updateModulesLabel() {
-        const n = pickedModules().length, total = APP_CONFIG.modules.length;
+        const picked = pickedModules();
+        const n = picked.length, total = APP_CONFIG.modules.length;
         modLabelEl.textContent = n === total ? 'All modules' : n ? `${n} of ${total} selected` : 'None selected';
+        secNotes.hidden = !picked.includes('notes');
+        secWorkNotes.hidden = !picked.includes('work-notes');
+        secEmail.hidden = !picked.includes('email-composer');
     }
     function renderModulesMenu() {
         modMenu.innerHTML = '';
@@ -140,6 +147,13 @@ async function initSettings() {
         const repo = (await App.Store.get('gh_repo')) || '', folder = (await App.Store.get('gh_folder')) || '';
         document.getElementById('set-gh-repo').value = repo && folder ? `${repo}/${folder}` : repo;
         document.getElementById('set-gh-token').value = await App.Store.get('gh_token') || '';
+        const sig = (await App.Store.get('ec_signature')) || {};
+        document.getElementById('set-ec-name').value = sig.name || '';
+        document.getElementById('set-ec-rank').value = sig.rank || '';
+        document.getElementById('set-ec-dept').value = sig.dept || '';
+        document.getElementById('set-ec-company').value = sig.company || '';
+        document.getElementById('set-ec-cell').value = sig.cell || '';
+        document.getElementById('set-ec-email').value = sig.email || '';
         await showFolder();
         renderModulesMenu();
         modBox.classList.remove('open');
@@ -156,6 +170,14 @@ async function initSettings() {
         await App.Store.set('gh_folder', folder);
         await App.Store.set('gh_token', document.getElementById('set-gh-token').value.trim());
         await App.Store.set('local_folder_label', pathEl.value.trim());
+        await App.Store.set('ec_signature', {
+            name: document.getElementById('set-ec-name').value.trim(),
+            rank: document.getElementById('set-ec-rank').value.trim(),
+            dept: document.getElementById('set-ec-dept').value.trim(),
+            company: document.getElementById('set-ec-company').value.trim(),
+            cell: document.getElementById('set-ec-cell').value.trim(),
+            email: document.getElementById('set-ec-email').value.trim()
+        });
         await App.Store.set('enabled_modules', picked);
         enabledModules = APP_CONFIG.modules.filter(m => picked.includes(m));
         buildSidebar();

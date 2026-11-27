@@ -854,4 +854,146 @@ export async function render(root, App) {
         const r = el.svg.getBoundingClientRect();
         if (!doc.shapes.length || !r.width) { pan = { x: 0, y: 0, zoom: 1 }; draw(); return; }
         let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y -
+        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
+        const pad = 60, w = x2 - x1 + pad * 2, h = y2 - y1 + pad * 2;
+        const z = Math.min(1.2, Math.max(0.3, Math.min(r.width / w, r.height / h)));
+        pan = { zoom: z, x: r.width / 2 - ((x1 + x2) / 2) * z, y: r.height / 2 - ((y1 + y2) / 2) * z };
+        draw();
+    }
+    $('#pm-fit').onclick = fitView;
+
+    // Title rename (matches notes.js)
+    let cancelTitle = false;
+    el.titleView.onclick = () => {
+        el.titleIn.value = doc.name || '';
+        el.titleView.style.display = 'none';
+        el.titleIn.style.display = 'block';
+        el.titleIn.focus(); el.titleIn.select();
+    };
+    el.titleIn.onblur = () => {
+        el.titleIn.style.display = 'none';
+        el.titleView.style.display = '';
+        if (!cancelTitle) {
+            const next = el.titleIn.value.trim() || 'Untitled Process';
+            if (next !== doc.name) { doc.name = next; saveNow(false); }
+        }
+        cancelTitle = false;
+        syncToolbar();
+    };
+    el.titleIn.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
+        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
+    };
+
+    // File operations (New, Open from working directory, Allow folder)
+    $('#pm-new').onclick = async () => {
+        await flushWork();
+        doc = { version: 1, name: 'Untitled Process', savedName: '', shapes: [], arrows: [] };
+        selected = null; undoStack.length = 0; el.undo.disabled = true;
+        pan = { x: 0, y: 0, zoom: 1 };
+        await saveNow(false); draw();
+    };
+    el.allow.onclick = () => saveNow(true);
+    el.files.onchange = async () => {
+        const fname = el.files.value;
+        if (!fname) return;
+        try {
+            await flushWork();
+            const dir = await App.Storage.Local.dir(FOLDER, true);
+            const fh = await dir.getFileHandle(fname);
+            const data = JSON.parse(await (await fh.getFile()).text());
+            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process file.');
+            doc = normalizeDoc({ version: 1, name: data.name || fname.replace(/\.json$/i, ''), savedName: fname, shapes: data.shapes, arrows: data.arrows });
+            selected = null; undoStack.length = 0; el.undo.disabled = true;
+            await App.Store.set(STATE_KEY, doc);
+            fitView();
+        } catch (e) { toast(e.message || 'Could not open file.', true); }
+    };
+
+    // ── Import / Export (JSON, SVG, PNG) ─────────────────────────────────
+    function downloadBlob(blob, filename) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+
+    function buildExportSvg() {
+        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
+        doc.arrows.forEach(a => (a.points || []).forEach(p => { x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x); y2 = Math.max(y2, p.y); }));
+        if (!doc.shapes.length) { x1 = 0; y1 = 0; x2 = 400; y2 = 300; }
+        const pad = 32, vx = x1 - pad, vy = y1 - pad, vw = Math.max(120, x2 - x1 + pad * 2), vh = Math.max(120, y2 - y1 + pad * 2);
+        const defs = '<defs><marker id="pm-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#005A5A"/></marker></defs>';
+        const bg = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FFFFFF"/>`;
+        const body = orderedItems().map(({ kind, item }) =>
+            kind === 'arrow' ? arrowMarkup(item, 'Arial, Helvetica, sans-serif', false) : shapeMarkup(item, 'Arial, Helvetica, sans-serif')
+        ).join('');
+        return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}">${defs}${bg}${body}</svg>`, w: vw, h: vh };
+    }
+
+    $('#pm-exp-json').onclick = () => {
+        const json = JSON.stringify({ version: 1, name: doc.name, shapes: doc.shapes, arrows: doc.arrows }, null, 2);
+        downloadBlob(new Blob([json], { type: 'application/json' }), cleanFile(doc.name) + '.json');
+    };
+    $('#pm-exp-svg').onclick = () => {
+        const { svg } = buildExportSvg();
+        downloadBlob(new Blob([svg], { type: 'application/svg+xml;charset=utf-8' }), cleanFile(doc.name) + '.svg');
+    };
+    $('#pm-exp-png').onclick = () => {
+        const { svg, w, h } = buildExportSvg();
+        const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+        const img = new Image();
+        img.onload = () => {
+            const scale = 2, c = document.createElement('canvas');
+            c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+            const ctx = c.getContext('2d');
+            ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, w, h);
+            URL.revokeObjectURL(url);
+            c.toBlob(b => b && downloadBlob(b, cleanFile(doc.name) + '.png'), 'image/png');
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); toast('PNG export failed.', true); };
+        img.src = url;
+    };
+
+    $('#pm-import').onclick = () => el.fileIn.click();
+    el.fileIn.onchange = async () => {
+        const f = el.fileIn.files?.[0];
+        el.fileIn.value = '';
+        if (!f) return;
+        try {
+            const data = JSON.parse(await f.text());
+            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process JSON.');
+            pushUndo();
+            doc = normalizeDoc({ version: 1, name: data.name || f.name.replace(/\.json$/i, ''), savedName: '', shapes: data.shapes, arrows: data.arrows });
+            selected = null;
+            await saveNow(false);
+            fitView();
+            toast('Process imported.');
+        } catch (e) { toast(e.message || 'Could not import JSON.', true); }
+    };
+
+    // Keyboard shortcuts
+    const onKey = e => {
+        if (!root.isConnected) return;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(true); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) { e.preventDefault(); deleteSelected(); } }
+        else if (e.key === 'Enter' && selected) { e.preventDefault(); editText(selected.type, selected.id); }
+        else if (e.key === 'Escape') { connectMode = false; connectFrom = null; selected = null; draw(); }
+    };
+    document.addEventListener('keydown', onKey);
+
+    const prevFlush = flushWork;
+    flushWork = async () => {
+        document.removeEventListener('keydown', onKey);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        await prevFlush?.();
+    };
+
+    draw();
+    refreshFileList(false);
+}

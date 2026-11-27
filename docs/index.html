@@ -22,21 +22,6 @@
             </div>
             <div class="modal-body">
                 <div class="field field-inline">
-                    <label class="field-label" for="set-gh-repo">GitHub repo</label>
-                    <div class="field-control"><input type="text" id="set-gh-repo" class="input" placeholder="username/repo/folder" autocomplete="off" spellcheck="false"></div>
-                </div>
-                <div class="field field-inline">
-                    <label class="field-label" for="set-gh-token">GitHub token</label>
-                    <div class="field-control"><input type="password" id="set-gh-token" class="input" placeholder="ghp_..." autocomplete="new-password" spellcheck="false"></div>
-                </div>
-                <div class="field field-inline">
-                    <label class="field-label" for="set-local-path">Working directory</label>
-                    <div class="field-control">
-                        <input type="text" id="set-local-path" class="input" placeholder="None selected" autocomplete="off" spellcheck="false" title="The browser only tells the app the folder name. You can type the full path here as a reminder.">
-                        <button type="button" id="set-local-folder" class="btn btn-outline btn-sm">Select</button>
-                    </div>
-                </div>
-                <div class="field field-inline">
                     <label class="field-label">Modules</label>
                     <div class="field-control">
                         <div class="multi-select" id="set-modules">
@@ -45,6 +30,61 @@
                                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 8 11 13 6"/></svg>
                             </button>
                             <div class="multi-select-menu" id="set-modules-menu"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-sections">
+                    <div class="settings-section" id="set-sec-notes">
+                        <div class="settings-section-title">Notes</div>
+                        <div class="field field-inline">
+                            <label class="field-label" for="set-gh-repo">GitHub repo</label>
+                            <div class="field-control"><input type="text" id="set-gh-repo" class="input" placeholder="username/repo/folder" autocomplete="off" spellcheck="false"></div>
+                        </div>
+                        <div class="field field-inline">
+                            <label class="field-label" for="set-gh-token">GitHub token</label>
+                            <div class="field-control"><input type="password" id="set-gh-token" class="input" placeholder="ghp_..." autocomplete="new-password" spellcheck="false"></div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section" id="set-sec-work-notes">
+                        <div class="settings-section-title">Work Notes</div>
+                        <div class="field field-inline">
+                            <label class="field-label" for="set-local-path">Working directory</label>
+                            <div class="field-control">
+                                <input type="text" id="set-local-path" class="input" placeholder="None selected" autocomplete="off" spellcheck="false" title="The browser only tells the app the folder name. You can type the full path here as a reminder.">
+                                <button type="button" id="set-local-folder" class="btn btn-outline btn-sm">Select</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section" id="set-sec-email-composer">
+                        <div class="settings-section-title">Email Composer · Signature</div>
+                        <div class="settings-grid">
+                            <div class="field">
+                                <label class="field-label" for="set-ec-name">Name</label>
+                                <input type="text" id="set-ec-name" class="input" placeholder="Name" autocomplete="off">
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="set-ec-rank">Rank</label>
+                                <input type="text" id="set-ec-rank" class="input" placeholder="Rank" autocomplete="off">
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="set-ec-dept">Dept</label>
+                                <input type="text" id="set-ec-dept" class="input" placeholder="Dept" autocomplete="off">
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="set-ec-company">Company</label>
+                                <input type="text" id="set-ec-company" class="input" placeholder="Company" autocomplete="off">
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="set-ec-cell">Cell</label>
+                                <input type="text" id="set-ec-cell" class="input" placeholder="Cell" autocomplete="off">
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="set-ec-email">Email</label>
+                                <input type="email" id="set-ec-email" class="input" placeholder="Email" autocomplete="off">
+                            </div>
                         </div>
                     </div>
                 </div>

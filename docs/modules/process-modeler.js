@@ -19,11 +19,11 @@ const PALETTE = [
 const colorOf = id => PALETTE.find(c => c.id === id) || PALETTE[0];
 
 const SHAPES = [
-    { type: 'pill',    label: 'Start/End', w: 120, h: 48,  icon: '<rect x="2" y="5" width="16" height="10" rx="5"/>' },
-    { type: 'rect',    label: 'Process',   w: 130, h: 60,  icon: '<rect x="2" y="4" width="16" height="12" rx="2"/>' },
-    { type: 'diamond', label: 'Decision',  w: 110, h: 76,  icon: '<polygon points="10,2 18,10 10,18 2,10"/>' },
-    { type: 'circle',  label: 'Event',     w: 64,  h: 64,  icon: '<circle cx="10" cy="10" r="7"/>' },
-    { type: 'para',    label: 'Data',      w: 130, h: 56,  icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
+    { type: 'pill',    label: 'Start/End', w: 120, h: 50, icon: '<rect x="2" y="5" width="16" height="10" rx="5"/>' },
+    { type: 'rect',    label: 'Process',   w: 130, h: 60, icon: '<rect x="2" y="4" width="16" height="12" rx="2"/>' },
+    { type: 'diamond', label: 'Decision',  w: 120, h: 80, icon: '<polygon points="10,2 18,10 10,18 2,10"/>' },
+    { type: 'circle',  label: 'Event',     w: 60,  h: 60, icon: '<circle cx="10" cy="10" r="7"/>' },
+    { type: 'para',    label: 'Data',      w: 130, h: 60, icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
 ];
 
 const DEFAULT_DOC = () => ({
@@ -31,15 +31,15 @@ const DEFAULT_DOC = () => ({
     name: 'Business Process',
     savedName: '',
     shapes: [
-        { id: 's1', type: 'pill',    x: 130, y: 180, w: 120, h: 48, color: 'dark',  label: 'Start' },
-        { id: 's2', type: 'rect',    x: 330, y: 180, w: 130, h: 60, color: 'teal',  label: 'Review Request' },
-        { id: 's3', type: 'diamond', x: 530, y: 180, w: 110, h: 76, color: 'amber', label: 'Approved?' },
-        { id: 's4', type: 'pill',    x: 730, y: 180, w: 120, h: 48, color: 'mint',  label: 'Complete' }
+        { id: 's1', type: 'pill',    x: 130, y: 180, w: 120, h: 50, color: 'dark',  label: 'Start',          textDir: 'h', z: 1 },
+        { id: 's2', type: 'rect',    x: 330, y: 180, w: 130, h: 60, color: 'teal',  label: 'Review Request', textDir: 'h', z: 2 },
+        { id: 's3', type: 'diamond', x: 540, y: 180, w: 120, h: 80, color: 'amber', label: 'Approved?',      textDir: 'h', z: 3 },
+        { id: 's4', type: 'pill',    x: 750, y: 180, w: 120, h: 50, color: 'mint',  label: 'Complete',       textDir: 'h', z: 4 }
     ],
     arrows: [
-        { id: 'a1', from: 's1', to: 's2', style: 'solid',  label: '' },
-        { id: 'a2', from: 's2', to: 's3', style: 'solid',  label: '' },
-        { id: 'a3', from: 's3', to: 's4', style: 'solid',  label: 'Yes' }
+        { id: 'a1', from: 's1', to: 's2', style: 'solid', label: '',    points: [], textDir: 'h', z: 5 },
+        { id: 'a2', from: 's2', to: 's3', style: 'solid', label: '',    points: [], textDir: 'h', z: 6 },
+        { id: 'a3', from: 's3', to: 's4', style: 'solid', label: 'Yes', points: [], textDir: 'h', z: 7 }
     ]
 });
 
@@ -89,9 +89,18 @@ export async function render(root, App) {
                     </div>
                 </div>
                 <div class="toolbar-sep"></div>
-                <div class="toolbar-group" style="align-items:center">
+                <div class="toolbar-group">
                     <span class="toolbar-label">Color</span>
                     ${PALETTE.map(c => `<button type="button" class="pm-swatch" data-color="${c.id}" title="${c.label}" style="background:${c.fill};border-color:${c.stroke}"></button>`).join('')}
+                </div>
+                <div class="toolbar-sep"></div>
+                <div class="toolbar-group">
+                    <button class="btn btn-outline btn-sm" id="pm-edit-text" title="Edit text on selected shape or arrow (or double-click / Enter)" disabled>Text</button>
+                    <div class="seg" role="group" aria-label="Text orientation" title="Text orientation">
+                        <button type="button" data-tdir="h" class="on">H</button><button type="button" data-tdir="v">V</button>
+                    </div>
+                    <button class="btn btn-outline btn-sm" id="pm-front" title="Bring to front" disabled>Front</button>
+                    <button class="btn btn-outline btn-sm" id="pm-back" title="Send to back" disabled>Back</button>
                 </div>
                 <div class="toolbar-sep"></div>
                 <div class="toolbar-group">
@@ -111,8 +120,7 @@ export async function render(root, App) {
                         </marker>
                     </defs>
                     <g id="pm-viewport">
-                        <g id="pm-arrows"></g>
-                        <g id="pm-shapes"></g>
+                        <g id="pm-items"></g>
                         <g id="pm-overlay"></g>
                     </g>
                 </svg>
@@ -123,22 +131,32 @@ export async function render(root, App) {
     const $ = s => root.querySelector(s);
     const el = {
         wrap: $('#pm-wrap'), svg: $('#pm-svg'), vp: $('#pm-viewport'),
-        arrowsG: $('#pm-arrows'), shapesG: $('#pm-shapes'), overlayG: $('#pm-overlay'),
+        itemsG: $('#pm-items'), overlayG: $('#pm-overlay'),
         titleView: $('#pm-title-view'), titleIn: $('#pm-title-input'), files: $('#pm-files'),
         allow: $('#pm-allow'), status: $('#pm-status'), connect: $('#pm-connect'),
+        editTextBtn: $('#pm-edit-text'), front: $('#pm-front'), back: $('#pm-back'),
         undo: $('#pm-undo'), del: $('#pm-del'), fileIn: $('#pm-file-in')
     };
 
     // ── State ────────────────────────────────────────────────────────────
     let doc = (await App.Store.get(STATE_KEY)) || DEFAULT_DOC();
+    function normalizeDoc(d) {
+        d.shapes = (d.shapes || []).map((s, i) => ({ ...s, x: snap(s.x), y: snap(s.y), w: Math.max(40, snap(s.w)), h: Math.max(40, snap(s.h)), textDir: s.textDir || 'h', z: s.z ?? i + 1 }));
+        const base = d.shapes.length + 1;
+        d.arrows = (d.arrows || []).map((a, i) => ({ ...a, points: (a.points || []).map(p => ({ x: snap(p.x), y: snap(p.y) })), textDir: a.textDir || 'h', z: a.z ?? base + i }));
+        return d;
+    }
+    doc = normalizeDoc(doc);
+
     let selected = null;       // { type: 'shape'|'arrow', id }
     let hoveredId = null;
     let activeColor = 'teal';
     let arrowStyle = 'solid';
     let connectMode = false;
     let connectFrom = null;
-    let drag = null;           // active pointer drag state
+    let drag = null;
     let pan = { x: 0, y: 0, zoom: 1 };
+    let lastTap = { kind: '', id: '', t: 0 };
     const undoStack = [];
 
     function pushUndo() {
@@ -207,8 +225,10 @@ export async function render(root, App) {
         }
     }
 
-    // ── Geometry helpers ─────────────────────────────────────────────────
+    // ── Geometry & orthogonal routing ────────────────────────────────────
     const shapeById = id => doc.shapes.find(s => s.id === id);
+    const arrowById = id => doc.arrows.find(a => a.id === id);
+    const selectedItem = () => !selected ? null : (selected.type === 'shape' ? shapeById(selected.id) : arrowById(selected.id));
 
     function edgePoint(s, tx, ty) {
         const dx = tx - s.x, dy = ty - s.y;
@@ -239,23 +259,100 @@ export async function render(root, App) {
         return { x: s.x + dx * k, y: s.y + dy * k };
     }
 
-    function arrowCoords(a) {
+    function anchorSide(s, tx, ty) {
+        const dx = tx - s.x, dy = ty - s.y;
+        if (Math.abs(dx) / Math.max(1, s.w) >= Math.abs(dy) / Math.max(1, s.h)) return dx >= 0 ? 'R' : 'L';
+        return dy >= 0 ? 'B' : 'T';
+    }
+
+    function cardinalAnchor(s, side) {
+        const hw = s.w / 2, hh = s.h / 2;
+        if (side === 'R') return edgePoint(s, s.x + hw + 100, s.y);
+        if (side === 'L') return edgePoint(s, s.x - hw - 100, s.y);
+        if (side === 'B') return edgePoint(s, s.x, s.y + hh + 100);
+        return edgePoint(s, s.x, s.y - hh - 100);
+    }
+
+    // Returns orthogonal polyline [{ x, y, userIdx, insertAt }] + midpoint { mx, my } along the path
+    function arrowRoute(a) {
         const s1 = shapeById(a.from), s2 = shapeById(a.to);
         if (!s1 || !s2) return null;
-        let p1 = edgePoint(s1, s2.x, s2.y);
-        let p2 = edgePoint(s2, s1.x, s1.y);
+        const userPts = (a.points || []).map((p, i) => ({ x: snap(p.x), y: snap(p.y), userIdx: i, insertAt: i }));
         const hasOpp = doc.arrows.some(o => o.id !== a.id && o.from === a.to && o.to === a.from);
-        if (hasOpp) {
-            const dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy) || 1;
-            const ox = (-dy / len) * 9, oy = (dx / len) * 9;
-            p1 = { x: p1.x + ox, y: p1.y + oy };
-            p2 = { x: p2.x + ox, y: p2.y + oy };
+
+        const firstTarget = userPts[0] || s2;
+        const lastSource = userPts.at(-1) || s1;
+        const side1 = anchorSide(s1, firstTarget.x, firstTarget.y);
+        const side2 = anchorSide(s2, lastSource.x, lastSource.y);
+        let p1 = cardinalAnchor(s1, side1);
+        let p2 = cardinalAnchor(s2, side2);
+
+        if (hasOpp && !userPts.length) {
+            if (side1 === 'L' || side1 === 'R') { const off = side1 === 'R' ? -10 : 10; p1 = { x: p1.x, y: p1.y + off }; p2 = { x: p2.x, y: p2.y + off }; }
+            else { const off = side1 === 'B' ? 10 : -10; p1 = { x: p1.x + off, y: p1.y }; p2 = { x: p2.x + off, y: p2.y }; }
         }
-        return { p1, p2, mx: (p1.x + p2.x) / 2, my: (p1.y + p2.y) / 2 };
+
+        const raw = [{ x: p1.x, y: p1.y, userIdx: -1, insertAt: 0 }];
+        const pushElbow = (ax, ay, bx, by, hFirst, insertAt) => {
+            if (ax === bx || ay === by) return;
+            raw.push(hFirst ? { x: bx, y: ay, userIdx: -1, insertAt } : { x: ax, y: by, userIdx: -1, insertAt });
+        };
+
+        if (!userPts.length) {
+            const horiz1 = side1 === 'L' || side1 === 'R';
+            const horiz2 = side2 === 'L' || side2 === 'R';
+            if (horiz1 && horiz2 && p1.y !== p2.y) {
+                const mx = snap((p1.x + p2.x) / 2);
+                raw.push({ x: mx, y: p1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: p2.y, userIdx: -1, insertAt: 0 });
+            } else if (!horiz1 && !horiz2 && p1.x !== p2.x) {
+                const my = snap((p1.y + p2.y) / 2);
+                raw.push({ x: p1.x, y: my, userIdx: -1, insertAt: 0 }, { x: p2.x, y: my, userIdx: -1, insertAt: 0 });
+            } else if (p1.x !== p2.x && p1.y !== p2.y) {
+                pushElbow(p1.x, p1.y, p2.x, p2.y, horiz1, 0);
+            }
+        } else {
+            let prev = raw[0];
+            userPts.forEach((pt, idx) => {
+                const hFirst = idx === 0 ? (side1 === 'L' || side1 === 'R') : Math.abs(pt.x - prev.x) >= Math.abs(pt.y - prev.y);
+                pushElbow(prev.x, prev.y, pt.x, pt.y, hFirst, idx);
+                raw.push(pt);
+                prev = pt;
+            });
+            const horizEnd = side2 === 'L' || side2 === 'R';
+            pushElbow(prev.x, prev.y, p2.x, p2.y, !horizEnd, userPts.length);
+        }
+        raw.push({ x: p2.x, y: p2.y, userIdx: -1, insertAt: userPts.length });
+
+        // Remove exact consecutive duplicates
+        const pts = [];
+        for (const p of raw) {
+            const last = pts.at(-1);
+            if (!last || last.x !== p.x || last.y !== p.y) pts.push(p);
+            else if (p.userIdx >= 0) last.userIdx = p.userIdx;
+        }
+
+        // Geometric midpoint along the orthogonal path
+        let total = 0;
+        const segLens = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+            const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+            segLens.push(l); total += l;
+        }
+        let mx = pts[0].x, my = pts[0].y, half = total / 2;
+        for (let i = 0; i < segLens.length; i++) {
+            if (half <= segLens[i] || i === segLens.length - 1) {
+                const t = segLens[i] ? half / segLens[i] : 0;
+                mx = pts[i].x + (pts[i + 1].x - pts[i].x) * t;
+                my = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
+                break;
+            }
+            half -= segLens[i];
+        }
+        return { pts, mx, my };
     }
 
     function wrapLines(text, maxW, fs = 13) {
-        const maxChars = Math.max(5, Math.floor(maxW / (fs * 0.56)));
+        const maxChars = Math.max(4, Math.floor(maxW / (fs * 0.56)));
         const lines = [];
         for (const para of String(text || '').split('\n')) {
             const words = para.split(/\s+/).filter(Boolean);
@@ -283,36 +380,57 @@ export async function render(root, App) {
             geom = `<polygon points="${s.x - hw + sk},${s.y - hh} ${s.x + hw},${s.y - hh} ${s.x + hw - sk},${s.y + hh} ${s.x - hw},${s.y + hh}" ${attrs}/>`;
         } else geom = `<rect x="${s.x - hw}" y="${s.y - hh}" width="${s.w}" height="${s.h}" rx="6" ${attrs}/>`;
 
-        const lines = s.label ? wrapLines(s.label, s.w * (s.type === 'diamond' ? 0.62 : 0.82)) : [];
+        const vert = s.textDir === 'v';
+        const avail = (vert ? s.h : s.w) * (s.type === 'diamond' ? 0.62 : 0.82);
+        const lines = s.label ? wrapLines(s.label, avail) : [];
         const lh = 16, y0 = s.y - ((lines.length - 1) * lh) / 2 + 4;
+        const rot = vert ? ` transform="rotate(-90 ${s.x} ${s.y})"` : '';
         const textSvg = lines.length
-            ? `<text x="${s.x}" y="${y0}" text-anchor="middle" fill="${c.text}" font-family="${esc(font)}" font-size="13" font-weight="600" style="pointer-events:none">${lines.map((l, i) => `<tspan x="${s.x}" dy="${i ? lh : 0}">${esc(l)}</tspan>`).join('')}</text>`
+            ? `<text x="${s.x}" y="${y0}" text-anchor="middle" fill="${c.text}" font-family="${esc(font)}" font-size="13" font-weight="600"${rot} style="pointer-events:none">${lines.map((l, i) => `<tspan x="${s.x}" dy="${i ? lh : 0}">${esc(l)}</tspan>`).join('')}</text>`
             : '';
         return geom + textSvg;
     }
 
     function arrowMarkup(a, font, sel) {
-        const pts = arrowCoords(a);
-        if (!pts) return '';
-        const { p1, p2, mx, my } = pts;
+        const route = arrowRoute(a);
+        if (!route) return '';
+        const { pts, mx, my } = route;
+        const pointsAttr = pts.map(p => `${p.x},${p.y}`).join(' ');
         const dash = a.style === 'dashed' ? 'stroke-dasharray="7,5"' : a.style === 'dotted' ? 'stroke-dasharray="2,5" stroke-linecap="round"' : '';
         const stroke = sel ? '#E1A01E' : '#005A5A';
-        const hit = `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="transparent" stroke-width="14"/>`;
-        const line = `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="${sel ? 2.5 : 2}" ${dash} marker-end="url(#pm-ah)"/>`;
+        const hit = `<polyline points="${pointsAttr}" fill="none" stroke="transparent" stroke-width="14" stroke-linejoin="round"/>`;
+        const line = `<polyline points="${pointsAttr}" fill="none" stroke="${stroke}" stroke-width="${sel ? 2.5 : 2}" stroke-linejoin="round" ${dash} marker-end="url(#pm-ah)"/>`;
         let lbl = '';
         if (a.label) {
             const w = Math.max(28, a.label.length * 7.5 + 14);
-            lbl = `<rect x="${mx - w / 2}" y="${my - 10}" width="${w}" height="20" rx="10" fill="#FFFFFF" stroke="${sel ? '#E1A01E' : '#D0ECEB'}" stroke-width="1.2"/>` +
-                  `<text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#012D2C" font-family="${esc(font)}" font-size="11" font-weight="600" style="pointer-events:none">${esc(a.label)}</text>`;
+            const rot = a.textDir === 'v' ? ` transform="rotate(-90 ${mx} ${my})"` : '';
+            lbl = `<g${rot}>` +
+                  `<rect x="${mx - w / 2}" y="${my - 10}" width="${w}" height="20" rx="10" fill="#FFFFFF" stroke="${sel ? '#E1A01E' : '#D0ECEB'}" stroke-width="1.2"/>` +
+                  `<text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#012D2C" font-family="${esc(font)}" font-size="11" font-weight="600" style="pointer-events:none">${esc(a.label)}</text>` +
+                  `</g>`;
         }
         return hit + line + lbl;
     }
 
     // ── Canvas rendering ─────────────────────────────────────────────────
+    function orderedItems() {
+        const all = [
+            ...doc.shapes.map(s => ({ kind: 'shape', item: s, z: s.z ?? 0 })),
+            ...doc.arrows.map(a => ({ kind: 'arrow', item: a, z: a.z ?? 0 }))
+        ];
+        all.sort((a, b) => a.z - b.z);
+        return all;
+    }
+
     function draw() {
         el.vp.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${pan.zoom})`);
-        el.arrowsG.innerHTML = doc.arrows.map(a => `<g class="pm-arrow" data-arrow="${a.id}">${arrowMarkup(a, FONT, selected?.type === 'arrow' && selected.id === a.id)}</g>`).join('');
-        el.shapesG.innerHTML = doc.shapes.map(s => `<g class="pm-shape" data-shape="${s.id}">${shapeMarkup(s, FONT)}</g>`).join('');
+        el.wrap.style.backgroundPosition = `${pan.x}px ${pan.y}px`;
+        el.wrap.style.backgroundSize = `${20 * pan.zoom}px ${20 * pan.zoom}px`;
+
+        el.itemsG.innerHTML = orderedItems().map(({ kind, item }) => {
+            if (kind === 'arrow') return `<g class="pm-arrow" data-arrow="${item.id}">${arrowMarkup(item, FONT, selected?.type === 'arrow' && selected.id === item.id)}</g>`;
+            return `<g class="pm-shape" data-shape="${item.id}">${shapeMarkup(item, FONT)}</g>`;
+        }).join('');
 
         let ov = '';
         const selShape = selected?.type === 'shape' ? shapeById(selected.id) : null;
@@ -320,6 +438,22 @@ export async function render(root, App) {
             const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
             ov += `<rect x="${x}" y="${y}" width="${selShape.w + 8}" height="${selShape.h + 8}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
             ov += `<rect data-resize="${selShape.id}" x="${selShape.x + selShape.w / 2 - 1}" y="${selShape.y + selShape.h / 2 - 1}" width="10" height="10" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:nwse-resize"/>`;
+        }
+        const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
+        if (selArrow) {
+            const route = arrowRoute(selArrow);
+            if (route) {
+                const { pts } = route;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const a = pts[i], b = pts[i + 1];
+                    if (Math.hypot(b.x - a.x, b.y - a.y) < 22) continue;
+                    const hx = (a.x + b.x) / 2, hy = (a.y + b.y) / 2;
+                    ov += `<circle class="pm-seg" data-seg="${i}" cx="${hx}" cy="${hy}" r="4.5" fill="#FFFFFF" stroke="#E1A01E" stroke-width="1.8" title="Drag segment or click to add bend point"/>`;
+                }
+                (selArrow.points || []).forEach((p, idx) => {
+                    ov += `<circle class="pm-pt" data-pt="${idx}" cx="${p.x}" cy="${p.y}" r="5.5" fill="#008282" stroke="#FFFFFF" stroke-width="1.8" title="Drag to move · Double-click or right-click to remove"/>`;
+                });
+            }
         }
         const portShape = selShape || (hoveredId ? shapeById(hoveredId) : null) || (connectFrom ? shapeById(connectFrom) : null);
         if (portShape) {
@@ -338,16 +472,22 @@ export async function render(root, App) {
         const title = (doc.name || '').trim();
         el.titleView.textContent = title || 'Untitled Process';
         el.titleView.classList.toggle('placeholder', !title);
-        el.del.disabled = !selected;
+        const item = selectedItem();
+        el.del.disabled = !item;
+        el.editTextBtn.disabled = !item;
+        el.front.disabled = !item;
+        el.back.disabled = !item;
         el.connect.classList.toggle('btn-primary', connectMode);
         el.connect.classList.toggle('btn-outline', !connectMode);
 
-        const selShape = selected?.type === 'shape' ? shapeById(selected.id) : null;
-        const selArrow = selected?.type === 'arrow' ? doc.arrows.find(a => a.id === selected.id) : null;
+        const selShape = selected?.type === 'shape' ? item : null;
+        const selArrow = selected?.type === 'arrow' ? item : null;
         const curCol = selShape ? selShape.color : activeColor;
         const curStyle = selArrow ? selArrow.style : arrowStyle;
+        const curDir = item?.textDir || 'h';
         root.querySelectorAll('[data-color]').forEach(b => b.classList.toggle('on', b.dataset.color === curCol));
         root.querySelectorAll('[data-astyle]').forEach(b => b.classList.toggle('on', b.dataset.astyle === curStyle));
+        root.querySelectorAll('[data-tdir]').forEach(b => b.classList.toggle('on', b.dataset.tdir === curDir));
     }
 
     const toWorld = e => {
@@ -361,13 +501,13 @@ export async function render(root, App) {
         let x, y, w, h, val, commit;
         if (kind === 'shape') {
             const s = shapeById(id); if (!s) return;
-            x = s.x; y = s.y; w = Math.max(110, s.w * pan.zoom); h = Math.max(36, s.h * 0.65 * pan.zoom);
+            x = s.x; y = s.y; w = Math.max(120, s.w * pan.zoom); h = Math.max(38, s.h * 0.65 * pan.zoom);
             val = s.label || '';
             commit = v => { if (v !== s.label) { pushUndo(); s.label = v; scheduleSave(); } };
         } else {
-            const a = doc.arrows.find(ar => ar.id === id); if (!a) return;
-            const pts = arrowCoords(a); if (!pts) return;
-            x = pts.mx; y = pts.my; w = 130; h = 28;
+            const a = arrowById(id); if (!a) return;
+            const route = arrowRoute(a); if (!route) return;
+            x = route.mx; y = route.my; w = 140; h = 28;
             val = a.label || '';
             commit = v => { if (v !== a.label) { pushUndo(); a.label = v; scheduleSave(); } };
         }
@@ -400,7 +540,8 @@ export async function render(root, App) {
         if (!fromId || !toId || fromId === toId) return;
         if (doc.arrows.some(a => a.from === fromId && a.to === toId)) return toast('Those shapes are already connected.', true);
         pushUndo();
-        const a = { id: uid('a'), from: fromId, to: toId, style: arrowStyle, label: '' };
+        const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
+        const a = { id: uid('a'), from: fromId, to: toId, style: arrowStyle, label: '', points: [], textDir: 'h', z: maxZ + 1 };
         doc.arrows.push(a);
         selected = { type: 'arrow', id: a.id };
         scheduleSave(); draw();
@@ -409,11 +550,36 @@ export async function render(root, App) {
     el.svg.addEventListener('pointerdown', e => {
         if (e.button !== 0) return;
         const pt = toWorld(e);
+        const ptEl = e.target.closest('[data-pt]');
+        const segEl = e.target.closest('[data-seg]');
         const portEl = e.target.closest('[data-port]');
         const resEl = e.target.closest('[data-resize]');
         const shEl = e.target.closest('[data-shape]');
         const arEl = e.target.closest('[data-arrow]');
 
+        if (ptEl && selected?.type === 'arrow') {
+            const idx = parseInt(ptEl.dataset.pt, 10);
+            const now = Date.now();
+            if (lastTap.kind === 'pt' && lastTap.id === `${selected.id}:${idx}` && now - lastTap.t < 350) {
+                lastTap = { kind: '', id: '', t: 0 };
+                const a = arrowById(selected.id);
+                if (a) { pushUndo(); a.points.splice(idx, 1); scheduleSave(); draw(); }
+                return;
+            }
+            lastTap = { kind: 'pt', id: `${selected.id}:${idx}`, t: now };
+            drag = { mode: 'arrowPt', id: selected.id, idx, moved: false };
+            return;
+        }
+        if (segEl && selected?.type === 'arrow') {
+            const segIdx = parseInt(segEl.dataset.seg, 10);
+            const a = arrowById(selected.id);
+            const route = a && arrowRoute(a);
+            if (!route) return;
+            const pA = route.pts[segIdx], pB = route.pts[segIdx + 1];
+            const horiz = pA.y === pB.y;
+            drag = { mode: 'arrowSeg', id: selected.id, segIdx, horiz, pA, pB, startX: pt.x, startY: pt.y, moved: false };
+            return;
+        }
         if (portEl) {
             const s = shapeById(portEl.dataset.port);
             if (!s) return;
@@ -434,13 +600,30 @@ export async function render(root, App) {
                 else if (connectFrom !== id) { addArrow(connectFrom, id); connectFrom = null; connectMode = false; draw(); }
                 return;
             }
+            const now = Date.now();
+            if (lastTap.kind === 'shape' && lastTap.id === id && now - lastTap.t < 350) {
+                lastTap = { kind: '', id: '', t: 0 };
+                selected = { type: 'shape', id };
+                draw(); editText('shape', id);
+                return;
+            }
+            lastTap = { kind: 'shape', id, t: now };
             const s = shapeById(id);
             selected = { type: 'shape', id };
             drag = { mode: 'move', id, startX: pt.x, startY: pt.y, origX: s.x, origY: s.y, moved: false };
             draw(); return;
         }
         if (arEl) {
-            selected = { type: 'arrow', id: arEl.dataset.arrow };
+            const id = arEl.dataset.arrow;
+            const now = Date.now();
+            if (lastTap.kind === 'arrow' && lastTap.id === id && now - lastTap.t < 350) {
+                lastTap = { kind: '', id: '', t: 0 };
+                selected = { type: 'arrow', id };
+                draw(); editText('arrow', id);
+                return;
+            }
+            lastTap = { kind: 'arrow', id, t: now };
+            selected = { type: 'arrow', id };
             draw(); return;
         }
         selected = null; connectFrom = null;
@@ -448,11 +631,14 @@ export async function render(root, App) {
         draw();
     });
 
-    el.svg.addEventListener('dblclick', e => {
-        const shEl = e.target.closest('[data-shape]');
-        const arEl = e.target.closest('[data-arrow]');
-        if (shEl) editText('shape', shEl.dataset.shape);
-        else if (arEl) editText('arrow', arEl.dataset.arrow);
+    el.svg.addEventListener('contextmenu', e => {
+        const ptEl = e.target.closest('[data-pt]');
+        if (ptEl && selected?.type === 'arrow') {
+            e.preventDefault();
+            const idx = parseInt(ptEl.dataset.pt, 10);
+            const a = arrowById(selected.id);
+            if (a) { pushUndo(); a.points.splice(idx, 1); scheduleSave(); draw(); }
+        }
     });
 
     const onMove = e => {
@@ -488,15 +674,76 @@ export async function render(root, App) {
         } else if (drag.mode === 'connect') {
             drag.x2 = pt.x; drag.y2 = pt.y;
             draw();
+        } else if (drag.mode === 'arrowPt') {
+            const a = arrowById(drag.id);
+            if (!a || !a.points[drag.idx]) return;
+            const nx = snap(pt.x), ny = snap(pt.y);
+            if (!drag.moved && (nx !== a.points[drag.idx].x || ny !== a.points[drag.idx].y)) {
+                pushUndo(); drag.moved = true;
+            }
+            if (drag.moved) {
+                a.points[drag.idx].x = nx;
+                a.points[drag.idx].y = ny;
+                draw();
+            }
+        } else if (drag.mode === 'arrowSeg') {
+            const a = arrowById(drag.id);
+            if (!a) return;
+            if (!drag.moved && (Math.abs(pt.x - drag.startX) > 4 || Math.abs(pt.y - drag.startY) > 4)) {
+                pushUndo(); drag.moved = true;
+                if (drag.pA.userIdx >= 0 && drag.pB.userIdx >= 0) {
+                    drag.idxA = drag.pA.userIdx; drag.idxB = drag.pB.userIdx;
+                } else {
+                    // Materialize bend points so this segment can be shifted freely
+                    const route = arrowRoute(a);
+                    const ins = drag.pA.userIdx >= 0 ? drag.pA.userIdx + 1 : drag.pA.insertAt;
+                    const p1 = { x: snap(drag.pA.x), y: snap(drag.pA.y) };
+                    const p2 = { x: snap(drag.pB.x), y: snap(drag.pB.y) };
+                    if (drag.pA.userIdx >= 0 && drag.pB.userIdx < 0) {
+                        a.points.splice(ins, 0, p2);
+                        drag.idxA = drag.pA.userIdx; drag.idxB = ins;
+                    } else if (drag.pA.userIdx < 0 && drag.pB.userIdx >= 0) {
+                        a.points.splice(drag.pB.userIdx, 0, p1);
+                        drag.idxA = drag.pB.userIdx; drag.idxB = drag.pB.userIdx + 1;
+                    } else if (route && route.pts.length > 2 && drag.segIdx > 0 && drag.segIdx < route.pts.length - 2) {
+                        const mids = route.pts.slice(1, -1).map(p => ({ x: snap(p.x), y: snap(p.y) }));
+                        a.points = mids;
+                        drag.idxA = drag.segIdx - 1; drag.idxB = drag.segIdx;
+                    } else {
+                        a.points.splice(ins, 0, p1, p2);
+                        drag.idxA = ins; drag.idxB = ins + 1;
+                    }
+                }
+            }
+            if (drag.moved && a.points[drag.idxA] && a.points[drag.idxB]) {
+                if (drag.horiz) {
+                    const ny = snap(pt.y);
+                    a.points[drag.idxA].y = ny; a.points[drag.idxB].y = ny;
+                } else {
+                    const nx = snap(pt.x);
+                    a.points[drag.idxA].x = nx; a.points[drag.idxB].x = nx;
+                }
+                draw();
+            }
         }
     };
 
     const onUp = e => {
         if (!drag) return;
         const d = drag; drag = null;
-        if (d.mode === 'move' && d.moved) scheduleSave();
+        if ((d.mode === 'move' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
         else if (d.mode === 'resize') scheduleSave();
-        else if (d.mode === 'connect') {
+        else if (d.mode === 'arrowSeg' && !d.moved) {
+            // Short click on a segment handle inserts a bend point at that grid position
+            const a = arrowById(d.id);
+            if (a) {
+                pushUndo();
+                a.points = a.points || [];
+                const ins = d.pA.userIdx >= 0 ? d.pA.userIdx + 1 : d.pA.insertAt;
+                a.points.splice(ins, 0, { x: snap((d.pA.x + d.pB.x) / 2), y: snap((d.pA.y + d.pB.y) / 2) });
+                scheduleSave(); draw();
+            }
+        } else if (d.mode === 'connect') {
             const pt = toWorld(e);
             const target = doc.shapes.find(s => s.id !== d.from && Math.abs(pt.x - s.x) <= s.w / 2 + 10 && Math.abs(pt.y - s.y) <= s.h / 2 + 10);
             if (target) addArrow(d.from, target.id);
@@ -527,9 +774,10 @@ export async function render(root, App) {
             if (!spec) return;
             pushUndo();
             const r = el.svg.getBoundingClientRect();
-            const cx = snap((r.width / 2 - pan.x) / pan.zoom) + (doc.shapes.length % 5 - 2) * 20;
-            const cy = snap((r.height / 2 - pan.y) / pan.zoom) + (doc.shapes.length % 3 - 1) * 20;
-            const s = { id: uid('s'), type: spec.type, x: cx, y: cy, w: spec.w, h: spec.h, color: activeColor, label: spec.label };
+            const cx = snap((r.width / 2 - pan.x) / pan.zoom + (doc.shapes.length % 5 - 2) * 20);
+            const cy = snap((r.height / 2 - pan.y) / pan.zoom + (doc.shapes.length % 3 - 1) * 20);
+            const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
+            const s = { id: uid('s'), type: spec.type, x: cx, y: cy, w: spec.w, h: spec.h, color: activeColor, label: spec.label, textDir: 'h', z: maxZ + 1 };
             doc.shapes.push(s);
             selected = { type: 'shape', id: s.id };
             scheduleSave(); draw();
@@ -548,14 +796,35 @@ export async function render(root, App) {
         if (stBtn) {
             arrowStyle = stBtn.dataset.astyle;
             if (selected?.type === 'arrow') {
-                const a = doc.arrows.find(ar => ar.id === selected.id);
+                const a = arrowById(selected.id);
                 if (a && a.style !== arrowStyle) { pushUndo(); a.style = arrowStyle; scheduleSave(); }
             }
-            draw();
+            draw(); return;
+        }
+        const dirBtn = e.target.closest('[data-tdir]');
+        if (dirBtn) {
+            const item = selectedItem();
+            if (item && item.textDir !== dirBtn.dataset.tdir) {
+                pushUndo(); item.textDir = dirBtn.dataset.tdir; scheduleSave(); draw();
+            }
         }
     });
 
     el.connect.onclick = () => { connectMode = !connectMode; connectFrom = null; draw(); };
+    el.editTextBtn.onclick = () => { if (selected) editText(selected.type, selected.id); };
+
+    function reorder(dir) {
+        const item = selectedItem();
+        if (!item) return;
+        pushUndo();
+        const all = orderedItems();
+        if (dir === 'front') item.z = (all.at(-1)?.z ?? 0) + 1;
+        else item.z = (all[0]?.z ?? 0) - 1;
+        orderedItems().forEach((entry, i) => { entry.item.z = i + 1; });
+        scheduleSave(); draw();
+    }
+    el.front.onclick = () => reorder('front');
+    el.back.onclick = () => reorder('back');
 
     function deleteSelected() {
         if (!selected) return;
@@ -585,144 +854,4 @@ export async function render(root, App) {
         const r = el.svg.getBoundingClientRect();
         if (!doc.shapes.length || !r.width) { pan = { x: 0, y: 0, zoom: 1 }; draw(); return; }
         let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
-        const pad = 60, w = x2 - x1 + pad * 2, h = y2 - y1 + pad * 2;
-        const z = Math.min(1.2, Math.max(0.3, Math.min(r.width / w, r.height / h)));
-        pan = { zoom: z, x: r.width / 2 - ((x1 + x2) / 2) * z, y: r.height / 2 - ((y1 + y2) / 2) * z };
-        draw();
-    }
-    $('#pm-fit').onclick = fitView;
-
-    // Title rename (matches notes.js)
-    let cancelTitle = false;
-    el.titleView.onclick = () => {
-        el.titleIn.value = doc.name || '';
-        el.titleView.style.display = 'none';
-        el.titleIn.style.display = 'block';
-        el.titleIn.focus(); el.titleIn.select();
-    };
-    el.titleIn.onblur = () => {
-        el.titleIn.style.display = 'none';
-        el.titleView.style.display = '';
-        if (!cancelTitle) {
-            const next = el.titleIn.value.trim() || 'Untitled Process';
-            if (next !== doc.name) { doc.name = next; saveNow(false); }
-        }
-        cancelTitle = false;
-        syncToolbar();
-    };
-    el.titleIn.onkeydown = e => {
-        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
-        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
-    };
-
-    // File operations (New, Open from working directory, Allow folder)
-    $('#pm-new').onclick = async () => {
-        await flushWork();
-        doc = { version: 1, name: 'Untitled Process', savedName: '', shapes: [], arrows: [] };
-        selected = null; undoStack.length = 0; el.undo.disabled = true;
-        pan = { x: 0, y: 0, zoom: 1 };
-        await saveNow(false); draw();
-    };
-    el.allow.onclick = () => saveNow(true);
-    el.files.onchange = async () => {
-        const fname = el.files.value;
-        if (!fname) return;
-        try {
-            await flushWork();
-            const dir = await App.Storage.Local.dir(FOLDER, true);
-            const fh = await dir.getFileHandle(fname);
-            const data = JSON.parse(await (await fh.getFile()).text());
-            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process file.');
-            doc = { version: 1, name: data.name || fname.replace(/\.json$/i, ''), savedName: fname, shapes: data.shapes, arrows: data.arrows };
-            selected = null; undoStack.length = 0; el.undo.disabled = true;
-            await App.Store.set(STATE_KEY, doc);
-            fitView();
-        } catch (e) { toast(e.message || 'Could not open file.', true); }
-    };
-
-    // ── Import / Export (JSON, SVG, PNG) ─────────────────────────────────
-    function downloadBlob(blob, filename) {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
-
-    function buildExportSvg() {
-        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
-        if (!doc.shapes.length) { x1 = 0; y1 = 0; x2 = 400; y2 = 300; }
-        const pad = 32, vx = x1 - pad, vy = y1 - pad, vw = Math.max(120, x2 - x1 + pad * 2), vh = Math.max(120, y2 - y1 + pad * 2);
-        const defs = '<defs><marker id="pm-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#005A5A"/></marker></defs>';
-        const bg = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FFFFFF"/>`;
-        const arrows = doc.arrows.map(a => arrowMarkup(a, 'Arial, Helvetica, sans-serif', false)).join('');
-        const shapes = doc.shapes.map(s => shapeMarkup(s, 'Arial, Helvetica, sans-serif')).join('');
-        return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}">${defs}${bg}${arrows}${shapes}</svg>`, w: vw, h: vh };
-    }
-
-    $('#pm-exp-json').onclick = () => {
-        const json = JSON.stringify({ version: 1, name: doc.name, shapes: doc.shapes, arrows: doc.arrows }, null, 2);
-        downloadBlob(new Blob([json], { type: 'application/json' }), cleanFile(doc.name) + '.json');
-    };
-    $('#pm-exp-svg').onclick = () => {
-        const { svg } = buildExportSvg();
-        downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), cleanFile(doc.name) + '.svg');
-    };
-    $('#pm-exp-png').onclick = () => {
-        const { svg, w, h } = buildExportSvg();
-        const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-        const img = new Image();
-        img.onload = () => {
-            const scale = 2, c = document.createElement('canvas');
-            c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-            const ctx = c.getContext('2d');
-            ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, w, h);
-            URL.revokeObjectURL(url);
-            c.toBlob(b => b && downloadBlob(b, cleanFile(doc.name) + '.png'), 'image/png');
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); toast('PNG export failed.', true); };
-        img.src = url;
-    };
-
-    $('#pm-import').onclick = () => el.fileIn.click();
-    el.fileIn.onchange = async () => {
-        const f = el.fileIn.files?.[0];
-        el.fileIn.value = '';
-        if (!f) return;
-        try {
-            const data = JSON.parse(await f.text());
-            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process JSON.');
-            pushUndo();
-            doc = { version: 1, name: data.name || f.name.replace(/\.json$/i, ''), savedName: '', shapes: data.shapes, arrows: data.arrows };
-            selected = null;
-            await saveNow(false);
-            fitView();
-            toast('Process imported.');
-        } catch (e) { toast(e.message || 'Could not import JSON.', true); }
-    };
-
-    // Keyboard shortcuts
-    const onKey = e => {
-        if (!root.isConnected) return;
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(true); }
-        else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) { e.preventDefault(); deleteSelected(); } }
-        else if (e.key === 'Enter' && selected) { e.preventDefault(); editText(selected.type, selected.id); }
-        else if (e.key === 'Escape') { connectMode = false; connectFrom = null; selected = null; draw(); }
-    };
-    document.addEventListener('keydown', onKey);
-
-    const prevFlush = flushWork;
-    flushWork = async () => {
-        document.removeEventListener('keydown', onKey);
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        await prevFlush?.();
-    };
-
-    draw();
-    refreshFileList(false);
-}
+        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y -

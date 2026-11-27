@@ -4,9 +4,10 @@ export const APP_CONFIG = {
         'work-notes',
         'notes',
         'email-composer',
+        'process-modeler',
         'timers',
         'transcript',
-		'compare'
+        'compare'
     ],
     // Loaded when the app opens (not only when you visit them): they keep working in the background.
     background: ['transcript'],

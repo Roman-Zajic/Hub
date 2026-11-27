@@ -93,6 +93,15 @@ body {
 .modal-card.modal-sm { max-width: 300px; }
 .modal-card.modal-fill { max-width: none; width: 94vw; height: 90vh; padding: 0; gap: 0; position: relative; overflow: hidden; }
 
+/* Settings sections (Settings modal) */
+.settings-sections { display: flex; flex-direction: column; gap: 14px; max-height: 55vh; overflow-y: auto; }
+.settings-sections:not(:has(.settings-section:not([hidden]))) { display: none; }
+.settings-section { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.settings-section-title { font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--teal-900); }
+.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 480px) { .settings-grid { grid-template-columns: 1fr; } }
+.settings-grid .input { height: 32px; font-size: 0.8125rem; padding: 0 10px; }
+
 /* Multi-select dropdown with checkboxes (Settings → modules on this device) */
 .multi-select { position: relative; }
 .multi-select-btn { display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer; }

@@ -23,6 +23,9 @@ export async function render(root, App) {
                 </div>
                 <div class="banner-actions">
                     <span class="banner-status" id="ec-status"></span>
+                    <div class="seg" role="group" aria-label="Layout" title="Email width and layout">
+                        <button type="button" data-layout="newsletter" class="on">Newsletter</button><button type="button" data-layout="normal">Normal</button>
+                    </div>
                     <div class="seg" role="group" aria-label="View">
                         <button type="button" data-view="edit">Edit</button><button type="button" data-view="split" class="on">Split</button><button type="button" data-view="preview">Preview</button>
                     </div>
@@ -129,7 +132,7 @@ export async function render(root, App) {
             return token;
         });
         let s = escapeHtml(withoutPills);
-        s = s.replace(/\[([^\[\]]+)\]\(([^()\s]+)\)/g, (_, text, url) => `<a href="${safeUrl(url)}" style="color:${EY_DARK};text-decoration:underline;font-weight:600;">${text}</a>`);
+        s = s.replace(/\[([^\[\]]+)\]\(([^()\s]+)\)/g, (_, text, url) => `<a href="${safeUrl(url)}" class="ec-text" style="color:${EY_DARK};text-decoration:underline;font-weight:600;">${text}</a>`);
         s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
         s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
         s = s.replace(/\u0000PILL(\d+)\u0000/g, (_, idx) => pillTokens[parseInt(idx, 10)]);
@@ -163,27 +166,27 @@ export async function render(root, App) {
         return logoPngPromise;
     }
 
-    function presTable(inner, style) {
-        return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;${style || ''}">${inner}</table>`;
+    function presTable(inner, style, attrs = '') {
+        return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" ${attrs} style="border-collapse:collapse;border-spacing:0;mso-table-lspace:0pt;mso-table-rspace:0pt;border:0;${style || ''}">${inner}</table>`;
     }
 
     function renderLogo(title) {
         const imgTag = logoPngDataUrl ? `<img src="${logoPngDataUrl}" width="34" height="35" alt="EY" style="display:block;border:0;outline:none;">` : EY_LOGO_SVG;
-        const titleCell = title ? `<td style="padding-left:16px;vertical-align:middle;font-family:${FONT};font-size:16px;font-weight:700;color:#FFFFFF;">${escapeHtml(title)}</td>` : '';
-        const inner = presTable(`<tr><td style="vertical-align:middle;">${imgTag}</td>${titleCell}</tr>`);
-        const cell = `<td style="background-color:${EY_DARK};border-left-width:6px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:22px 26px;" bgcolor="${EY_DARK}">${inner}</td>`;
-        return presTable(`<tr>${cell}</tr>`, 'width:100%;');
+        const titleCell = title ? `<td class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="padding-left:16px;vertical-align:middle;font-family:${FONT};font-size:16px;font-weight:700;color:#FFFFFF;background-color:${EY_DARK};border:0;">${escapeHtml(title)}</td>` : '';
+        const inner = presTable(`<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="vertical-align:middle;background-color:${EY_DARK};border:0;">${imgTag}</td>${titleCell}</tr>`, `background-color:${EY_DARK};`, `class="ec-dark" bgcolor="${EY_DARK}"`);
+        const cell = `<td class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};border:0;border-left-width:6px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:22px 26px;">${inner}</td>`;
+        return presTable(`<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};">${cell}</tr>`, `width:100%;background-color:${EY_DARK};`, `class="ec-dark" bgcolor="${EY_DARK}"`);
     }
 
     function renderHeading(level, text) {
-        if (level === 1) return `<h1 style="margin:0;font-family:${FONT};font-size:25px;line-height:33px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${text}</h1>`;
-        if (level === 2) return `<h2 style="margin:28px 0 0;font-family:${FONT};font-size:18px;line-height:24px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};border-bottom-width:2px;border-bottom-style:solid;border-bottom-color:${EY_YELLOW};padding-bottom:7px;">${text}</h2>`;
-        return `<div style="margin:22px 0 0;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${EY_MUTED};">${text}</div>`;
+        if (level === 1) return `<h1 class="ec-text" style="margin:0;font-family:${FONT};font-size:25px;line-height:33px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};">${text}</h1>`;
+        if (level === 2) return `<h2 class="ec-text" style="margin:28px 0 0;font-family:${FONT};font-size:18px;line-height:24px;mso-line-height-rule:exactly;font-weight:700;color:${EY_DARK};border-bottom-width:2px;border-bottom-style:solid;border-bottom-color:${EY_YELLOW};padding-bottom:7px;">${text}</h2>`;
+        return `<div class="ec-muted" style="margin:22px 0 0;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${EY_MUTED};">${text}</div>`;
     }
 
-    function renderParagraph(text) { return `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:25px;mso-line-height-rule:exactly;color:${EY_TEXT};">${text}</p>`; }
-    function renderQuote(text) { return presTable(`<tr><td style="background-color:${EY_QUOTE_BG};border-left-width:3px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:12px 18px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_MUTED};font-style:italic;" bgcolor="${EY_QUOTE_BG}">${text}</td></tr>`, 'width:100%;'); }
-    function renderNote(text) { return presTable(`<tr><td style="background-color:${EY_NOTE_BG};border-left-width:4px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:14px 16px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_DARK};" bgcolor="${EY_NOTE_BG}">${text}</td></tr>`, 'width:100%;'); }
+    function renderParagraph(text) { return `<p class="ec-text" style="margin:0;font-family:${FONT};font-size:15px;line-height:25px;mso-line-height-rule:exactly;color:${EY_TEXT};">${text}</p>`; }
+    function renderQuote(text) { return presTable(`<tr class="ec-quote" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};"><td class="ec-quote ec-muted" bgcolor="${EY_QUOTE_BG}" style="background-color:${EY_QUOTE_BG};border:0;border-left-width:3px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:12px 18px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_MUTED};font-style:italic;">${text}</td></tr>`, `width:100%;background-color:${EY_QUOTE_BG};`, `class="ec-quote" bgcolor="${EY_QUOTE_BG}"`); }
+    function renderNote(text) { return presTable(`<tr class="ec-note" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};"><td class="ec-note ec-text" bgcolor="${EY_NOTE_BG}" style="background-color:${EY_NOTE_BG};border:0;border-left-width:4px;border-left-style:solid;border-left-color:${EY_YELLOW};padding:14px 16px;font-family:${FONT};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:${EY_DARK};">${text}</td></tr>`, `width:100%;background-color:${EY_NOTE_BG};`, `class="ec-note" bgcolor="${EY_NOTE_BG}"`); }
 
     function renderBulletMarkerImg() {
         const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
@@ -202,34 +205,50 @@ export async function render(root, App) {
         const rows = items.map((item, idx) => {
             const padBottom = idx === items.length - 1 ? '0' : '10px';
             const marker = ordered ? renderNumberBadgeImg(idx + 1) : renderBulletMarkerImg();
-            return `<tr><td valign="top" style="vertical-align:top;font-family:${FONT};font-size:15px;line-height:24px;mso-line-height-rule:exactly;color:${EY_TEXT};padding:0 0 ${padBottom} 30px;text-indent:-30px;">${marker}&nbsp;&nbsp;${item}</td></tr>`;
+            return `<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell ec-text" valign="top" bgcolor="#FFFFFF" style="vertical-align:top;background-color:#FFFFFF;border:0;font-family:${FONT};font-size:15px;line-height:24px;mso-line-height-rule:exactly;color:${EY_TEXT};padding:0 0 ${padBottom} 30px;text-indent:-30px;">${marker}&nbsp;&nbsp;${item}</td></tr>`;
         }).join('');
-        return presTable(rows, 'width:100%;');
+        return presTable(rows, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
-    function renderDivider() { return presTable(`<tr><td align="center" style="padding:0;">${presTable('<tr><td style="font-size:0;line-height:0;border-top-width:3px;border-top-style:solid;border-top-color:#D5D5DA;">&nbsp;</td></tr>', 'width:90%;margin:0 auto;')}</td></tr>`, 'width:100%;'); }
+    function renderDivider() { return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" align="center" bgcolor="#FFFFFF" style="padding:0;background-color:#FFFFFF;border:0;">${presTable('<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:0;border:0;border-top-width:3px;border-top-style:solid;border-top-color:#D5D5DA;">&nbsp;</td></tr>', 'width:90%;margin:0 auto;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"'); }
 
     function renderButton(label, url) {
-        const link = `<a href="${safeUrl(url)}" target="_blank" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:14px;font-weight:700;color:${EY_DARK};background-color:${EY_YELLOW};text-decoration:none;text-align:center;letter-spacing:.4px;text-transform:uppercase;">${escapeHtml(label || 'Click Here')}</a>`;
-        return presTable(`<tr><td align="center" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};">${link}</td></tr>`) + '<div style="clear:both;line-height:0;font-size:0;">&nbsp;</div>';
+        const link = `<a href="${safeUrl(url)}" target="_blank" class="ec-yellow ec-text" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:14px;font-weight:700;color:${EY_DARK};background-color:${EY_YELLOW};text-decoration:none;text-align:center;letter-spacing:.4px;text-transform:uppercase;">${escapeHtml(label || 'Click Here')}</a>`;
+        return presTable(`<tr class="ec-yellow" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};"><td class="ec-yellow" align="center" bgcolor="${EY_YELLOW}" style="background-color:${EY_YELLOW};border:0;">${link}</td></tr>`, `background-color:${EY_YELLOW};`, `class="ec-yellow" bgcolor="${EY_YELLOW}"`) + '<div style="clear:both;line-height:0;font-size:0;">&nbsp;</div>';
     }
 
     function renderTable(content) {
         const lines = content.split('\n').map(r => r.trim()).filter(Boolean);
         if (!lines.length) return '';
-        const cells = lines.map(r => r.split('|').map(c => c.trim()));
-        let rows = '<tr>' + cells[0].map(h => `<td valign="middle" style="background-color:${EY_DARK};color:${EY_YELLOW};font-family:${FONT};font-size:12px;font-weight:700;text-transform:uppercase;padding:11px 14px;border-bottom:2px solid ${EY_YELLOW};">${parseInline(h)}</td>`).join('') + '</tr>';
+        const splitRow = r => {
+            let s = r;
+            if (s.startsWith('|')) s = s.slice(1);
+            if (s.endsWith('|')) s = s.slice(0, -1);
+            return s.split('|').map(c => c.trim());
+        };
+        const cells = lines.map(splitRow).filter((row, idx) => idx === 0 || !row.every(c => /^:?-{2,}:?$/.test(c)));
+        if (!cells.length) return '';
+        const colCount = Math.max(...cells.map(r => r.length));
+        const padRow = r => { const out = r.slice(); while (out.length < colCount) out.push(''); return out; };
+        const headStyle = `background-color:${EY_DARK};color:${EY_YELLOW};font-family:${FONT};font-size:12px;font-weight:700;text-transform:uppercase;padding:11px 14px;border:0;border-top:0;border-left:0;border-right:0;border-bottom:2px solid ${EY_YELLOW};`;
+        let rows = `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};">` +
+            padRow(cells[0]).map(h => `<td class="ec-dark ec-on-dark-yellow" valign="middle" bgcolor="${EY_DARK}" style="${headStyle}">${h ? parseInline(h) : '&nbsp;'}</td>`).join('') +
+            '</tr>';
         cells.slice(1).forEach((row, i) => {
             const bg = i % 2 === 0 ? '#FFFFFF' : '#F6F6F7';
-            rows += '<tr>' + row.map(c => `<td valign="middle" style="background-color:${bg};color:${EY_TEXT};font-family:${FONT};font-size:14px;padding:10px 14px;border-bottom:1px solid ${EY_BORDER};">${parseInline(c)}</td>`).join('') + '</tr>';
+            const cls = i % 2 === 0 ? 'ec-row-even' : 'ec-row-odd';
+            const bodyStyle = `background-color:${bg};color:${EY_TEXT};font-family:${FONT};font-size:14px;padding:10px 14px;border:0;border-top:0;border-left:0;border-right:0;border-bottom:1px solid ${EY_BORDER};`;
+            rows += `<tr class="${cls}" bgcolor="${bg}" style="background-color:${bg};">` +
+                padRow(row).map(c => `<td class="${cls} ec-text" valign="middle" bgcolor="${bg}" style="${bodyStyle}">${c ? parseInline(c) : '&nbsp;'}</td>`).join('') +
+                '</tr>';
         });
-        return presTable(rows, 'width:100%;');
+        return presTable(rows, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
-    function renderFooter(text) { return `<div style="margin:0;padding-top:18px;border-top:1px solid ${EY_BORDER};font-family:${FONT};font-size:11px;line-height:18px;color:${EY_FAINT};">${text}</div>`; }
+    function renderFooter(text) { return `<div class="ec-faint" style="margin:0;padding-top:18px;border-top:1px solid ${EY_BORDER};font-family:${FONT};font-size:11px;line-height:18px;color:${EY_FAINT};">${text}</div>`; }
     function renderSignature(spec) {
         const parts = (spec || '').split('|').map(s => s.trim());
-        return presTable(`<tr><td style="padding-top:18px;border-top:1px solid ${EY_BORDER};"><div style="font-family:${FONT};font-size:13px;font-weight:700;color:${EY_DARK};">${escapeHtml(parts[0]||'')} | ${escapeHtml(parts[1]||'')} | ${escapeHtml(parts[2]||'')}</div><div style="font-family:${FONT};font-size:12px;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3]||'')}</div><div style="font-family:${FONT};font-size:12px;color:${EY_MUTED};padding-top:2px;">Mobile: ${escapeHtml(parts[4]||'')} | ${escapeHtml(parts[5]||'')}</div></td></tr>`, 'width:100%;');
+        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding-top:18px;background-color:#FFFFFF;border:0;border-top:1px solid ${EY_BORDER};"><div class="ec-text" style="font-family:${FONT};font-size:13px;font-weight:700;color:${EY_DARK};">${escapeHtml(parts[0]||'')} | ${escapeHtml(parts[1]||'')} | ${escapeHtml(parts[2]||'')}</div><div class="ec-text" style="font-family:${FONT};font-size:12px;color:${EY_TEXT};padding-top:2px;">${escapeHtml(parts[3]||'')}</div><div class="ec-muted" style="font-family:${FONT};font-size:12px;color:${EY_MUTED};padding-top:2px;">Mobile: ${escapeHtml(parts[4]||'')} | ${escapeHtml(parts[5]||'')}</div></td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
     function renderDayBadgeImg(day) {
@@ -252,15 +271,17 @@ export async function render(root, App) {
         for (let d = 1; d <= daysInMonth; d++) { week.push(d); if (week.length === 7) { weeks.push(week); week = []; } }
         if (week.length) { while (week.length < 7) week.push(null); weeks.push(week); }
 
-        const titleRow = `<tr><td colspan="7" style="background-color:${EY_DARK};padding:8px 10px;text-align:center;font-family:${FONT};font-size:13px;font-weight:700;color:#FFFFFF;border-bottom:3px solid ${EY_YELLOW};">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month-1]} ${year}</td></tr>`;
-        const headerRow = '<tr>' + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(l => `<td width="56" align="center" style="background-color:${EY_BORDER};color:${EY_MUTED};font-family:${FONT};font-size:10px;font-weight:700;text-transform:uppercase;padding:5px 2px;border:1px solid ${EY_BORDER};">${l}</td>`).join('') + '</tr>';
-        const bodyRows = weeks.map(wr => '<tr>' + wr.map((day, i) => {
-            if (!day) return `<td width="56" height="34" style="background-color:#FFFFFF;border:1px solid ${EY_BORDER};">&nbsp;</td>`;
-            const bg = (i===5||i===6) ? '#D9D9DC' : '#F4F4F5';
+        const titleRow = `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td colspan="7" class="ec-dark ec-on-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};padding:8px 10px;text-align:center;font-family:${FONT};font-size:13px;font-weight:700;color:#FFFFFF;border:0;border-bottom:3px solid ${EY_YELLOW};">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month-1]} ${year}</td></tr>`;
+        const headerRow = `<tr class="ec-cal-head" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};">` + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(l => `<td width="56" align="center" class="ec-cal-head ec-muted" bgcolor="${EY_BORDER}" style="background-color:${EY_BORDER};color:${EY_MUTED};font-family:${FONT};font-size:10px;font-weight:700;text-transform:uppercase;padding:5px 2px;border:1px solid ${EY_BORDER};">${l}</td>`).join('') + '</tr>';
+        const bodyRows = weeks.map(wr => `<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;">` + wr.map((day, i) => {
+            if (!day) return `<td width="56" height="34" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;border:1px solid ${EY_BORDER};">&nbsp;</td>`;
+            const isWknd = (i === 5 || i === 6);
+            const bg = isWknd ? '#D9D9DC' : '#F4F4F5';
+            const cls = isWknd ? 'ec-cal-wknd' : 'ec-cal-day';
             const hl = highlightSet.has(day);
-            return `<td width="56" align="center" valign="middle" height="34" style="background-color:${bg};font-family:${FONT};${hl?'':'font-size:13px;'}color:#000000;border:1px solid ${EY_BORDER};">${hl ? renderDayBadgeImg(day) : day}</td>`;
+            return `<td width="56" align="center" valign="middle" height="34" class="${cls} ec-cal-num" bgcolor="${bg}" style="background-color:${bg};font-family:${FONT};${hl?'':'font-size:13px;'}color:#000000;border:1px solid ${EY_BORDER};">${hl ? renderDayBadgeImg(day) : day}</td>`;
         }).join('') + '</tr>').join('');
-        return presTable(`<tr><td align="center">${presTable(titleRow + headerRow + bodyRows, 'width:392px;')}</td></tr>`, 'width:100%;');
+        return presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td align="center" class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;border:0;">${presTable(titleRow + headerRow + bodyRows, 'width:392px;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"')}</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
     }
 
     function renderBlock(block) {
@@ -273,7 +294,6 @@ export async function render(root, App) {
         if (m = block.match(/^\[\[\s*footer\s*:([\s\S]*)\]\]\s*$/i)) return renderFooter(parseInline(m[1].trim()));
         if (m = block.match(/^\[\[\s*calendar\s*:([\s\S]*)\]\]\s*$/i)) return renderCalendar(m[1].trim());
         
-        // FIX: Removed the strict mode syntax error here
         if (m = block.match(/^\[\[\s*signature\s*(?::([\s\S]*))?\]\]\s*$/i)) return renderSignature(m[1] ? m[1].trim() : '');
         
         if (lines.length === 1 && /^-{3,}$/.test(first)) return renderDivider();
@@ -299,7 +319,7 @@ export async function render(root, App) {
         while (segments.length && segments[0].type === 'blank') segments.shift();
         while (segments.length && segments[segments.length - 1].type === 'blank') segments.pop();
 
-        if (!segments.length) return { logo: '', content: `<p style="text-align:center;color:${EY_FAINT};padding:40px 0;font-family:${FONT};">Start typing...</p>` };
+        if (!segments.length) return { logo: '', content: `<p class="ec-faint" style="text-align:center;color:${EY_FAINT};padding:40px 0;font-family:${FONT};">Start typing...</p>` };
 
         let logoHtml = '', logoUsed = false;
         const renderedBlocks = [], gapAfter = [];
@@ -314,18 +334,48 @@ export async function render(root, App) {
         renderedBlocks.forEach((html, idx) => {
             content += html;
             if (idx < renderedBlocks.length - 1) {
-                content += presTable(`<tr><td height="16" style="font-size:0;line-height:16px;">&nbsp;</td></tr>`, 'width:100%;');
+                content += presTable(`<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" height="16" bgcolor="#FFFFFF" style="background-color:#FFFFFF;font-size:0;line-height:16px;mso-line-height-rule:exactly;height:16px;padding:0;border:0;">&nbsp;</td></tr>`, 'width:100%;background-color:#FFFFFF;', 'class="ec-surface-cell" bgcolor="#FFFFFF"');
                 const extra = (gapAfter[idx] || 1) - 1;
-                if (extra > 0) content += `<div style="line-height:25px;">${'<br>'.repeat(extra)}</div>`;
+                if (extra > 0) content += `<div class="ec-surface-cell" style="line-height:25px;background-color:#FFFFFF;">${'<br>'.repeat(extra)}</div>`;
             }
         });
         return { logo: logoHtml, content };
     }
 
-    function buildStandaloneDoc(subject, parsed) {
-        const logoRow = parsed.logo ? `<tr><td style="padding:0;">${parsed.logo}</td></tr>` : '';
-        const card = `<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-collapse:collapse;" bgcolor="#FFFFFF">${logoRow}<tr><td style="padding:36px 40px 32px;">${parsed.content}</td></tr></table>`;
-        return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(subject || 'Email')}</title></head><body style="margin:0;padding:0;background-color:#ECECEE;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ECECEE;padding:32px 16px;font-family:${FONT};border-collapse:collapse;"><tr><td align="center">${card}</td></tr></table></body></html>`;
+    function buildStandaloneDoc(subject, parsed, layout = 'newsletter') {
+        const isNormal = layout === 'normal';
+        const outerBg = isNormal ? '#FFFFFF' : '#ECECEE';
+        const outerCls = isNormal ? 'ec-surface-cell' : 'ec-outer';
+        const outerPad = isNormal ? '0' : '32px 16px';
+        const cardWidthAttr = isNormal ? 'width="100%"' : 'width="600"';
+        const cardWidthStyle = isNormal ? 'width:100%;' : 'max-width:600px;width:100%;';
+        const contentPad = isNormal ? '24px 28px' : '36px 40px 32px';
+
+        const darkLockCss = [
+            ':root,html,body{color-scheme:light only;supported-color-schemes:light only;}',
+            `html,body{margin:0;padding:0;background-color:${outerBg} !important;}`,
+            `[data-ogsb] .ec-outer{background-color:${outerBg} !important;}`,
+            '[data-ogsb] .ec-surface,[data-ogsb] .ec-surface-cell,[data-ogsb] .ec-row-even{background-color:#FFFFFF !important;}',
+            '[data-ogsb] .ec-row-odd{background-color:#F6F6F7 !important;}',
+            `[data-ogsb] .ec-dark{background-color:${EY_DARK} !important;}`,
+            `[data-ogsb] .ec-yellow{background-color:${EY_YELLOW} !important;}`,
+            `[data-ogsb] .ec-note{background-color:${EY_NOTE_BG} !important;}`,
+            `[data-ogsb] .ec-quote{background-color:${EY_QUOTE_BG} !important;}`,
+            '[data-ogsb] .ec-cal-day{background-color:#F4F4F5 !important;}',
+            '[data-ogsb] .ec-cal-wknd{background-color:#D9D9DC !important;}',
+            `[data-ogsb] .ec-cal-head{background-color:${EY_BORDER} !important;}`,
+            `[data-ogsb] .ec-text,[data-ogsc] .ec-text{color:${EY_TEXT} !important;}`,
+            `[data-ogsb] .ec-muted,[data-ogsc] .ec-muted{color:${EY_MUTED} !important;}`,
+            `[data-ogsb] .ec-faint,[data-ogsc] .ec-faint{color:${EY_FAINT} !important;}`,
+            '[data-ogsb] .ec-on-dark,[data-ogsc] .ec-on-dark{color:#FFFFFF !important;}',
+            `[data-ogsb] .ec-on-dark-yellow,[data-ogsc] .ec-on-dark-yellow{color:${EY_YELLOW} !important;}`,
+            '[data-ogsb] .ec-cal-num,[data-ogsc] .ec-cal-num{color:#000000 !important;}'
+        ].join('');
+
+        const logoRow = parsed.logo ? `<tr class="ec-dark" bgcolor="${EY_DARK}" style="background-color:${EY_DARK};"><td class="ec-dark" bgcolor="${EY_DARK}" style="padding:0;background-color:${EY_DARK};border:0;">${parsed.logo}</td></tr>` : '';
+        const card = `<table role="presentation" class="ec-surface" ${cardWidthAttr} cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="${cardWidthStyle}background-color:#FFFFFF;border-collapse:collapse;border-spacing:0;border:0;">${logoRow}<tr class="ec-surface-cell" bgcolor="#FFFFFF" style="background-color:#FFFFFF;"><td class="ec-surface-cell" bgcolor="#FFFFFF" style="padding:${contentPad};background-color:#FFFFFF;border:0;">${parsed.content}</td></tr></table>`;
+
+        return `<!DOCTYPE html><html lang="en" style="background-color:${outerBg};color-scheme:light only;"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${escapeHtml(subject || 'Email')}</title><style>${darkLockCss}</style></head><body bgcolor="${outerBg}" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><div class="ec-root" style="margin:0;padding:0;background-color:${outerBg};color:${EY_TEXT};"><table role="presentation" class="${outerCls}" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${outerBg}" style="width:100%;background-color:${outerBg};font-family:${FONT};border-collapse:collapse;border-spacing:0;border:0;"><tr class="${outerCls}" bgcolor="${outerBg}" style="background-color:${outerBg};"><td class="${outerCls}" align="${isNormal ? 'left' : 'center'}" bgcolor="${outerBg}" style="background-color:${outerBg};padding:${outerPad};border:0;">${card}</td></tr></table></div></body></html>`;
     }
 
     // ------------------------------------------------------------------
@@ -342,7 +392,6 @@ export async function render(root, App) {
         btnDownload: $('#ec-download')
     };
 
-    // RESTORED: Exact original example markup
     const EXAMPLE_MARKUP = [
         '[[logo: Email Composer — Component Reference]]\n\n',
         '# Email Composer\n\n',
@@ -390,6 +439,8 @@ export async function render(root, App) {
 
     // Draft is kept per device, in the same store the Notes module uses
     const DRAFT_KEY = 'email_composer_draft';
+    const LAYOUT_KEY = 'email_composer_layout';
+    let currentLayout = (await App.Store.get(LAYOUT_KEY)) === 'normal' ? 'normal' : 'newsletter';
     let saveTimer = null, statusTimer = null;
     function scheduleSave() {
         clearTimeout(saveTimer);
@@ -412,7 +463,7 @@ export async function render(root, App) {
 
     function updatePreview() {
         const subject = extractSubject(els.markup.value);
-        els.preview.srcdoc = buildStandaloneDoc(subject, parseMarkup(els.markup.value)).replace('<head>', '<head><base target="_blank">');   // preview only: links open outside the frame
+        els.preview.srcdoc = buildStandaloneDoc(subject, parseMarkup(els.markup.value), currentLayout).replace('<head>', '<head><base target="_blank">');   // preview only: links open outside the frame
         els.title.textContent = subject || 'Untitled email';
         els.title.classList.toggle('placeholder', !subject);
     }
@@ -468,6 +519,15 @@ export async function render(root, App) {
         if (btn && ACTIONS[btn.dataset.action]) ACTIONS[btn.dataset.action]();
     });
 
+    // Newsletter | Normal layout toggle
+    function setLayout(layout, save = true) {
+        currentLayout = layout === 'normal' ? 'normal' : 'newsletter';
+        root.querySelectorAll('.seg [data-layout]').forEach(b => b.classList.toggle('on', b.dataset.layout === currentLayout));
+        if (save) App.Store.set(LAYOUT_KEY, currentLayout);
+        updatePreview();
+    }
+    root.querySelectorAll('.seg [data-layout]').forEach(b => { b.onclick = () => setLayout(b.dataset.layout); });
+
     // Edit | Split | Preview — phones start on Edit, wide screens on Split
     function setView(view) {
         els.split.dataset.view = view;
@@ -499,7 +559,7 @@ export async function render(root, App) {
     els.btnDownload.onclick = async () => {
         await ensureLogoPng();
         const subject = extractSubject(els.markup.value) || 'Email';
-        const html = buildStandaloneDoc(subject, parseMarkup(els.markup.value));
+        const html = buildStandaloneDoc(subject, parseMarkup(els.markup.value), currentLayout);
         // No From: line (Outlook uses your own account); X-Unsent: 1 makes Outlook open it as an editable new message
         const eml = `X-Unsent: 1\r\nSubject: ${encodeHeader(subject)}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n${html}`;
         const a = document.createElement('a');
@@ -511,6 +571,6 @@ export async function render(root, App) {
 
     // Load the draft
     els.markup.value = (await App.Store.get(DRAFT_KEY)) || EXAMPLE_MARKUP;
-    updatePreview();                           // show something immediately…
+    setLayout(currentLayout, false);           // show something immediately…
     ensureLogoPng().then(updatePreview);       // …and again once the logo PNG is ready
 }

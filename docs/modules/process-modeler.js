@@ -578,6 +578,8 @@ export async function render(root, App) {
 
     el.svg.addEventListener('pointerdown', e => {
         if (e.button !== 0) return;
+        e.preventDefault();
+        try { el.svg.setPointerCapture(e.pointerId); } catch {}
         const pt = toWorld(e);
         const ptEl = e.target.closest('[data-pt]');
         const segEl = e.target.closest('[data-seg]');
@@ -643,9 +645,11 @@ export async function render(root, App) {
             }
             lastTap = { kind: 'shape', id, t: now };
             const s = shapeById(id);
+            const changed = selected?.type !== 'shape' || selected.id !== id;
             selected = { type: 'shape', id };
             drag = { mode: 'move', id, startX: pt.x, startY: pt.y, origX: s.x, origY: s.y, moved: false };
-            draw(); return;
+            if (changed) draw();
+            return;
         }
         if (arEl) {
             const id = arEl.dataset.arrow;
@@ -657,8 +661,10 @@ export async function render(root, App) {
                 return;
             }
             lastTap = { kind: 'arrow', id, t: now };
+            const changed = selected?.type !== 'arrow' || selected.id !== id;
             selected = { type: 'arrow', id };
-            draw(); return;
+            if (changed) draw();
+            return;
         }
         selected = null; connectFrom = null;
         drag = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
@@ -768,6 +774,7 @@ export async function render(root, App) {
     };
 
     const onUp = e => {
+        try { if (e?.pointerId != null && el.svg.hasPointerCapture?.(e.pointerId)) el.svg.releasePointerCapture(e.pointerId); } catch {}
         if (!drag) return;
         const d = drag; drag = null;
         if ((d.mode === 'move' || d.mode === 'resize' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
@@ -788,7 +795,9 @@ export async function render(root, App) {
         }
     };
 
-    window.addEventListener('pointermove', onMove);
+    el.svg.addEventListener('pointermove', onMove);
+    el.svg.addEventListener('pointerup', onUp);
+    el.svg.addEventListener('pointercancel', onUp);
     window.addEventListener('pointerup', onUp);
 
     el.svg.addEventListener('wheel', e => {
@@ -1039,7 +1048,9 @@ export async function render(root, App) {
     const prevFlush = flushWork;
     flushWork = async () => {
         document.removeEventListener('keydown', onKey);
-        window.removeEventListener('pointermove', onMove);
+        el.svg.removeEventListener('pointermove', onMove);
+        el.svg.removeEventListener('pointerup', onUp);
+        el.svg.removeEventListener('pointercancel', onUp);
         window.removeEventListener('pointerup', onUp);
         await prevFlush?.();
     };

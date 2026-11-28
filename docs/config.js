@@ -5,6 +5,7 @@ export const APP_CONFIG = {
         'notes',
         'email-composer',
         'process-modeler',
+        'exchange-rates',
         'timers',
         'transcript',
         'compare'

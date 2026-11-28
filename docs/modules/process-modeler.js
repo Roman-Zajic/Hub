@@ -5,7 +5,7 @@ export const meta = { title: 'Process Modeler' };
 
 const FOLDER = 'Process Modeler';
 const STATE_KEY = 'pm_active_doc';
-const SNAP = 10;
+const SNAP = 10;   // 20px dot grid + 10px midpoint between dots
 const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
 
 // 5-color palette derived from styles.css branding
@@ -19,11 +19,11 @@ const PALETTE = [
 const colorOf = id => PALETTE.find(c => c.id === id) || PALETTE[0];
 
 const SHAPES = [
-    { type: 'pill',    label: 'Start/End', w: 120, h: 50, icon: '<rect x="2" y="5" width="16" height="10" rx="5"/>' },
-    { type: 'rect',    label: 'Process',   w: 130, h: 60, icon: '<rect x="2" y="4" width="16" height="12" rx="2"/>' },
+    { type: 'pill',    label: 'Start/End', w: 120, h: 40, icon: '<rect x="2" y="5" width="16" height="10" rx="5"/>' },
+    { type: 'rect',    label: 'Process',   w: 120, h: 60, icon: '<rect x="2" y="4" width="16" height="12" rx="2"/>' },
     { type: 'diamond', label: 'Decision',  w: 120, h: 80, icon: '<polygon points="10,2 18,10 10,18 2,10"/>' },
     { type: 'circle',  label: 'Event',     w: 60,  h: 60, icon: '<circle cx="10" cy="10" r="7"/>' },
-    { type: 'para',    label: 'Data',      w: 130, h: 60, icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
+    { type: 'para',    label: 'Data',      w: 120, h: 60, icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
 ];
 
 const DEFAULT_DOC = () => ({
@@ -31,10 +31,10 @@ const DEFAULT_DOC = () => ({
     name: 'Business Process',
     savedName: '',
     shapes: [
-        { id: 's1', type: 'pill',    x: 130, y: 180, w: 120, h: 50, color: 'dark',  label: 'Start',          textDir: 'h', z: 1 },
-        { id: 's2', type: 'rect',    x: 330, y: 180, w: 130, h: 60, color: 'teal',  label: 'Review Request', textDir: 'h', z: 2 },
-        { id: 's3', type: 'diamond', x: 540, y: 180, w: 120, h: 80, color: 'amber', label: 'Approved?',      textDir: 'h', z: 3 },
-        { id: 's4', type: 'pill',    x: 750, y: 180, w: 120, h: 50, color: 'mint',  label: 'Complete',       textDir: 'h', z: 4 }
+        { id: 's1', type: 'pill',    x: 120, y: 180, w: 120, h: 40, color: 'dark',  label: 'Start',          textDir: 'h', z: 1 },
+        { id: 's2', type: 'rect',    x: 320, y: 180, w: 120, h: 60, color: 'teal',  label: 'Review Request', textDir: 'h', z: 2 },
+        { id: 's3', type: 'diamond', x: 520, y: 180, w: 120, h: 80, color: 'amber', label: 'Approved?',      textDir: 'h', z: 3 },
+        { id: 's4', type: 'pill',    x: 720, y: 180, w: 120, h: 40, color: 'mint',  label: 'Complete',       textDir: 'h', z: 4 }
     ],
     arrows: [
         { id: 'a1', from: 's1', to: 's2', style: 'solid', label: '',    points: [], textDir: 'h', z: 5 },
@@ -53,6 +53,7 @@ export async function render(root, App) {
     await unmount();
     const { esc, toast } = App;
     const snap = v => Math.round(v / SNAP) * SNAP;
+    const snap20 = v => Math.round(v / 20) * 20;
     const uid = p => p + Math.random().toString(36).slice(2, 8);
     const cleanFile = s => (s || '').trim().replace(/[\\:*?"<>|]/g, '-').replace(/[. ]+$/, '') || 'Process';
 
@@ -105,6 +106,7 @@ export async function render(root, App) {
                 <div class="toolbar-sep"></div>
                 <div class="toolbar-group">
                     <button class="btn btn-outline btn-sm" id="pm-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+                    <button class="btn btn-outline btn-sm" id="pm-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
                     <button class="btn btn-outline btn-sm" id="pm-fit" title="Fit diagram to view">Fit</button>
                     <button type="button" class="btn-icon danger" id="pm-del" title="Delete selected (Del)" disabled>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
@@ -115,10 +117,17 @@ export async function render(root, App) {
             <div class="pm-canvas-wrap" id="pm-wrap">
                 <svg class="pm-svg" id="pm-svg">
                     <defs>
+                        <pattern id="pm-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                            <circle cx="0" cy="0" r="1.4" fill="#8ECAC7"/>
+                            <circle cx="20" cy="0" r="1.4" fill="#8ECAC7"/>
+                            <circle cx="0" cy="20" r="1.4" fill="#8ECAC7"/>
+                            <circle cx="20" cy="20" r="1.4" fill="#8ECAC7"/>
+                        </pattern>
                         <marker id="pm-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                             <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#005A5A"/>
                         </marker>
                     </defs>
+                    <rect width="100%" height="100%" fill="url(#pm-grid)" style="pointer-events:none"/>
                     <g id="pm-viewport">
                         <g id="pm-items"></g>
                         <g id="pm-overlay"></g>
@@ -130,20 +139,29 @@ export async function render(root, App) {
 
     const $ = s => root.querySelector(s);
     const el = {
-        wrap: $('#pm-wrap'), svg: $('#pm-svg'), vp: $('#pm-viewport'),
+        wrap: $('#pm-wrap'), svg: $('#pm-svg'), gridPat: $('#pm-grid'), vp: $('#pm-viewport'),
         itemsG: $('#pm-items'), overlayG: $('#pm-overlay'),
         titleView: $('#pm-title-view'), titleIn: $('#pm-title-input'), files: $('#pm-files'),
         allow: $('#pm-allow'), status: $('#pm-status'), connect: $('#pm-connect'),
         editTextBtn: $('#pm-edit-text'), front: $('#pm-front'), back: $('#pm-back'),
-        undo: $('#pm-undo'), del: $('#pm-del'), fileIn: $('#pm-file-in')
+        undo: $('#pm-undo'), redo: $('#pm-redo'), del: $('#pm-del'), fileIn: $('#pm-file-in')
     };
 
     // ── State ────────────────────────────────────────────────────────────
     let doc = (await App.Store.get(STATE_KEY)) || DEFAULT_DOC();
     function normalizeDoc(d) {
-        d.shapes = (d.shapes || []).map((s, i) => ({ ...s, x: snap(s.x), y: snap(s.y), w: Math.max(40, snap(s.w)), h: Math.max(40, snap(s.h)), textDir: s.textDir || 'h', z: s.z ?? i + 1 }));
+        d.shapes = (d.shapes || []).map((s, i) => ({
+            ...s,
+            x: snap(s.x), y: snap(s.y),
+            w: Math.max(40, snap20(s.w)), h: Math.max(40, snap20(s.h)),
+            textDir: s.textDir || 'h', z: s.z ?? i + 1
+        }));
         const base = d.shapes.length + 1;
-        d.arrows = (d.arrows || []).map((a, i) => ({ ...a, points: (a.points || []).map(p => ({ x: snap(p.x), y: snap(p.y) })), textDir: a.textDir || 'h', z: a.z ?? base + i }));
+        d.arrows = (d.arrows || []).map((a, i) => ({
+            ...a,
+            points: (a.points || []).map(p => ({ x: snap(p.x), y: snap(p.y) })),
+            textDir: a.textDir || 'h', z: a.z ?? base + i
+        }));
         return d;
     }
     doc = normalizeDoc(doc);
@@ -157,12 +175,18 @@ export async function render(root, App) {
     let drag = null;
     let pan = { x: 0, y: 0, zoom: 1 };
     let lastTap = { kind: '', id: '', t: 0 };
-    const undoStack = [];
+    const undoStack = [], redoStack = [];
 
+    const snapState = () => JSON.stringify({ shapes: doc.shapes, arrows: doc.arrows });
+    function syncHistoryBtns() {
+        el.undo.disabled = !undoStack.length;
+        el.redo.disabled = !redoStack.length;
+    }
     function pushUndo() {
-        undoStack.push(JSON.stringify({ shapes: doc.shapes, arrows: doc.arrows }));
+        undoStack.push(snapState());
         if (undoStack.length > 25) undoStack.shift();
-        el.undo.disabled = false;
+        redoStack.length = 0;
+        syncHistoryBtns();
     }
 
     // ── Persistence (App.Store + <working directory>/Process Modeler/) ──
@@ -236,14 +260,14 @@ export async function render(root, App) {
         const hw = s.w / 2, hh = s.h / 2;
         if (s.type === 'circle') {
             const k = 1 / Math.hypot(dx / hw, dy / hh);
-            return { x: s.x + dx * k, y: s.y + dy * k };
+            return { x: snap(s.x + dx * k), y: snap(s.y + dy * k) };
         }
         if (s.type === 'diamond') {
             const k = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
-            return { x: s.x + dx * k, y: s.y + dy * k };
+            return { x: snap(s.x + dx * k), y: snap(s.y + dy * k) };
         }
         if (s.type === 'para') {
-            const sk = Math.min(18, s.w * 0.18);
+            const sk = Math.min(20, snap(s.w * 0.18));
             const pts = [[-hw + sk, -hh], [hw, -hh], [hw - sk, hh], [-hw, hh]];
             let best = Infinity;
             for (let i = 0; i < 4; i++) {
@@ -253,10 +277,10 @@ export async function render(root, App) {
                 const t = (ax * sy - ay * sx) / den, u = (ax * dy - ay * dx) / den;
                 if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6 && t < best) best = t;
             }
-            return Number.isFinite(best) ? { x: s.x + dx * best, y: s.y + dy * best } : { x: s.x, y: s.y };
+            return Number.isFinite(best) ? { x: snap(s.x + dx * best), y: snap(s.y + dy * best) } : { x: s.x, y: s.y };
         }
         const k = 1 / Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh);
-        return { x: s.x + dx * k, y: s.y + dy * k };
+        return { x: snap(s.x + dx * k), y: snap(s.y + dy * k) };
     }
 
     function anchorSide(s, tx, ty) {
@@ -323,7 +347,6 @@ export async function render(root, App) {
         }
         raw.push({ x: p2.x, y: p2.y, userIdx: -1, insertAt: userPts.length });
 
-        // Remove exact consecutive duplicates
         const pts = [];
         for (const p of raw) {
             const last = pts.at(-1);
@@ -331,7 +354,6 @@ export async function render(root, App) {
             else if (p.userIdx >= 0) last.userIdx = p.userIdx;
         }
 
-        // Geometric midpoint along the orthogonal path
         let total = 0;
         const segLens = [];
         for (let i = 0; i < pts.length - 1; i++) {
@@ -376,7 +398,7 @@ export async function render(root, App) {
         else if (s.type === 'circle') geom = `<ellipse cx="${s.x}" cy="${s.y}" rx="${hw}" ry="${hh}" ${attrs}/>`;
         else if (s.type === 'diamond') geom = `<polygon points="${s.x},${s.y - hh} ${s.x + hw},${s.y} ${s.x},${s.y + hh} ${s.x - hw},${s.y}" ${attrs}/>`;
         else if (s.type === 'para') {
-            const sk = Math.min(18, s.w * 0.18);
+            const sk = Math.min(20, snap(s.w * 0.18));
             geom = `<polygon points="${s.x - hw + sk},${s.y - hh} ${s.x + hw},${s.y - hh} ${s.x + hw - sk},${s.y + hh} ${s.x - hw},${s.y + hh}" ${attrs}/>`;
         } else geom = `<rect x="${s.x - hw}" y="${s.y - hh}" width="${s.w}" height="${s.h}" rx="6" ${attrs}/>`;
 
@@ -424,8 +446,7 @@ export async function render(root, App) {
 
     function draw() {
         el.vp.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${pan.zoom})`);
-        el.wrap.style.backgroundPosition = `${pan.x}px ${pan.y}px`;
-        el.wrap.style.backgroundSize = `${20 * pan.zoom}px ${20 * pan.zoom}px`;
+        el.gridPat.setAttribute('patternTransform', `translate(${pan.x} ${pan.y}) scale(${pan.zoom})`);
 
         el.itemsG.innerHTML = orderedItems().map(({ kind, item }) => {
             if (kind === 'arrow') return `<g class="pm-arrow" data-arrow="${item.id}">${arrowMarkup(item, FONT, selected?.type === 'arrow' && selected.id === item.id)}</g>`;
@@ -436,8 +457,16 @@ export async function render(root, App) {
         const selShape = selected?.type === 'shape' ? shapeById(selected.id) : null;
         if (selShape) {
             const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
-            ov += `<rect x="${x}" y="${y}" width="${selShape.w + 8}" height="${selShape.h + 8}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
-            ov += `<rect data-resize="${selShape.id}" x="${selShape.x + selShape.w / 2 - 1}" y="${selShape.y + selShape.h / 2 - 1}" width="10" height="10" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:nwse-resize"/>`;
+            const w = selShape.w + 8, h = selShape.h + 8;
+            ov += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
+            [
+                ['tl', x,     y,     'nwse-resize'],
+                ['tr', x + w, y,     'nesw-resize'],
+                ['bl', x,     y + h, 'nesw-resize'],
+                ['br', x + w, y + h, 'nwse-resize']
+            ].forEach(([c, hx, hy, cur]) => {
+                ov += `<rect data-resize="${c}" x="${hx - 5}" y="${hy - 5}" width="10" height="10" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:${cur}"/>`;
+            });
         }
         const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
         if (selArrow) {
@@ -576,8 +605,7 @@ export async function render(root, App) {
             const route = a && arrowRoute(a);
             if (!route) return;
             const pA = route.pts[segIdx], pB = route.pts[segIdx + 1];
-            const horiz = pA.y === pB.y;
-            drag = { mode: 'arrowSeg', id: selected.id, segIdx, horiz, pA, pB, startX: pt.x, startY: pt.y, moved: false };
+            drag = { mode: 'arrowSeg', id: selected.id, segIdx, horiz: pA.y === pB.y, pA, pB, startX: pt.x, startY: pt.y, moved: false };
             return;
         }
         if (portEl) {
@@ -586,11 +614,17 @@ export async function render(root, App) {
             drag = { mode: 'connect', from: s.id, x1: s.x, y1: s.y, x2: pt.x, y2: pt.y };
             draw(); return;
         }
-        if (resEl) {
-            const s = shapeById(resEl.dataset.resize);
+        if (resEl && selected?.type === 'shape') {
+            const s = shapeById(selected.id);
             if (!s) return;
-            pushUndo();
-            drag = { mode: 'resize', id: s.id, startX: pt.x, startY: pt.y, origW: s.w, origH: s.h };
+            const corner = resEl.dataset.resize;
+            const origLeft = s.x - s.w / 2, origRight = s.x + s.w / 2;
+            const origTop = s.y - s.h / 2, origBottom = s.y + s.h / 2;
+            drag = {
+                mode: 'resize', id: s.id, corner, moved: false,
+                fixedX: (corner === 'tl' || corner === 'bl') ? origRight : origLeft,
+                fixedY: (corner === 'tl' || corner === 'tr') ? origBottom : origTop
+            };
             return;
         }
         if (shEl) {
@@ -657,31 +691,38 @@ export async function render(root, App) {
         if (drag.mode === 'move') {
             const s = shapeById(drag.id);
             if (!s) return;
-            if (!drag.moved && (Math.abs(pt.x - drag.startX) > 3 || Math.abs(pt.y - drag.startY) > 3)) {
-                pushUndo(); drag.moved = true;
-            }
-            if (drag.moved) {
-                s.x = snap(drag.origX + pt.x - drag.startX);
-                s.y = snap(drag.origY + pt.y - drag.startY);
+            const nx = snap(drag.origX + pt.x - drag.startX);
+            const ny = snap(drag.origY + pt.y - drag.startY);
+            if (nx !== s.x || ny !== s.y) {
+                if (!drag.moved) { pushUndo(); drag.moved = true; }
+                s.x = nx; s.y = ny;
                 draw();
             }
         } else if (drag.mode === 'resize') {
             const s = shapeById(drag.id);
             if (!s) return;
-            s.w = Math.max(60, snap(drag.origW + (pt.x - drag.startX) * 2));
-            s.h = Math.max(40, snap(drag.origH + (pt.y - drag.startY) * 2));
-            draw();
+            const leftSide = drag.corner === 'tl' || drag.corner === 'bl';
+            const topSide = drag.corner === 'tl' || drag.corner === 'tr';
+            const rawW = leftSide ? (drag.fixedX - pt.x) : (pt.x - drag.fixedX);
+            const rawH = topSide ? (drag.fixedY - pt.y) : (pt.y - drag.fixedY);
+            const nw = Math.max(40, snap20(rawW));
+            const nh = Math.max(40, snap20(rawH));
+            if (nw !== s.w || nh !== s.h) {
+                if (!drag.moved) { pushUndo(); drag.moved = true; }
+                s.w = nw; s.h = nh;
+                s.x = leftSide ? drag.fixedX - nw / 2 : drag.fixedX + nw / 2;
+                s.y = topSide ? drag.fixedY - nh / 2 : drag.fixedY + nh / 2;
+                draw();
+            }
         } else if (drag.mode === 'connect') {
-            drag.x2 = pt.x; drag.y2 = pt.y;
+            drag.x2 = snap(pt.x); drag.y2 = snap(pt.y);
             draw();
         } else if (drag.mode === 'arrowPt') {
             const a = arrowById(drag.id);
             if (!a || !a.points[drag.idx]) return;
             const nx = snap(pt.x), ny = snap(pt.y);
-            if (!drag.moved && (nx !== a.points[drag.idx].x || ny !== a.points[drag.idx].y)) {
-                pushUndo(); drag.moved = true;
-            }
-            if (drag.moved) {
+            if (nx !== a.points[drag.idx].x || ny !== a.points[drag.idx].y) {
+                if (!drag.moved) { pushUndo(); drag.moved = true; }
                 a.points[drag.idx].x = nx;
                 a.points[drag.idx].y = ny;
                 draw();
@@ -694,7 +735,6 @@ export async function render(root, App) {
                 if (drag.pA.userIdx >= 0 && drag.pB.userIdx >= 0) {
                     drag.idxA = drag.pA.userIdx; drag.idxB = drag.pB.userIdx;
                 } else {
-                    // Materialize bend points so this segment can be shifted freely
                     const route = arrowRoute(a);
                     const ins = drag.pA.userIdx >= 0 ? drag.pA.userIdx + 1 : drag.pA.insertAt;
                     const p1 = { x: snap(drag.pA.x), y: snap(drag.pA.y) };
@@ -706,8 +746,7 @@ export async function render(root, App) {
                         a.points.splice(drag.pB.userIdx, 0, p1);
                         drag.idxA = drag.pB.userIdx; drag.idxB = drag.pB.userIdx + 1;
                     } else if (route && route.pts.length > 2 && drag.segIdx > 0 && drag.segIdx < route.pts.length - 2) {
-                        const mids = route.pts.slice(1, -1).map(p => ({ x: snap(p.x), y: snap(p.y) }));
-                        a.points = mids;
+                        a.points = route.pts.slice(1, -1).map(p => ({ x: snap(p.x), y: snap(p.y) }));
                         drag.idxA = drag.segIdx - 1; drag.idxB = drag.segIdx;
                     } else {
                         a.points.splice(ins, 0, p1, p2);
@@ -731,10 +770,8 @@ export async function render(root, App) {
     const onUp = e => {
         if (!drag) return;
         const d = drag; drag = null;
-        if ((d.mode === 'move' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
-        else if (d.mode === 'resize') scheduleSave();
+        if ((d.mode === 'move' || d.mode === 'resize' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
         else if (d.mode === 'arrowSeg' && !d.moved) {
-            // Short click on a segment handle inserts a bend point at that grid position
             const a = arrowById(d.id);
             if (a) {
                 pushUndo();
@@ -774,8 +811,8 @@ export async function render(root, App) {
             if (!spec) return;
             pushUndo();
             const r = el.svg.getBoundingClientRect();
-            const cx = snap((r.width / 2 - pan.x) / pan.zoom + (doc.shapes.length % 5 - 2) * 20);
-            const cy = snap((r.height / 2 - pan.y) / pan.zoom + (doc.shapes.length % 3 - 1) * 20);
+            const cx = snap20((r.width / 2 - pan.x) / pan.zoom + (doc.shapes.length % 5 - 2) * 20);
+            const cy = snap20((r.height / 2 - pan.y) / pan.zoom + (doc.shapes.length % 3 - 1) * 20);
             const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
             const s = { id: uid('s'), type: spec.type, x: cx, y: cy, w: spec.w, h: spec.h, color: activeColor, label: spec.label, textDir: 'h', z: maxZ + 1 };
             doc.shapes.push(s);
@@ -842,13 +879,24 @@ export async function render(root, App) {
 
     function doUndo() {
         if (!undoStack.length) return;
+        redoStack.push(snapState());
         const prev = JSON.parse(undoStack.pop());
         doc.shapes = prev.shapes; doc.arrows = prev.arrows;
         selected = null;
-        el.undo.disabled = !undoStack.length;
+        syncHistoryBtns();
+        scheduleSave(); draw();
+    }
+    function doRedo() {
+        if (!redoStack.length) return;
+        undoStack.push(snapState());
+        const next = JSON.parse(redoStack.pop());
+        doc.shapes = next.shapes; doc.arrows = next.arrows;
+        selected = null;
+        syncHistoryBtns();
         scheduleSave(); draw();
     }
     el.undo.onclick = doUndo;
+    el.redo.onclick = doRedo;
 
     function fitView() {
         const r = el.svg.getBoundingClientRect();
@@ -889,7 +937,7 @@ export async function render(root, App) {
     $('#pm-new').onclick = async () => {
         await flushWork();
         doc = { version: 1, name: 'Untitled Process', savedName: '', shapes: [], arrows: [] };
-        selected = null; undoStack.length = 0; el.undo.disabled = true;
+        selected = null; undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
         pan = { x: 0, y: 0, zoom: 1 };
         await saveNow(false); draw();
     };
@@ -904,7 +952,7 @@ export async function render(root, App) {
             const data = JSON.parse(await (await fh.getFile()).text());
             if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process file.');
             doc = normalizeDoc({ version: 1, name: data.name || fname.replace(/\.json$/i, ''), savedName: fname, shapes: data.shapes, arrows: data.arrows });
-            selected = null; undoStack.length = 0; el.undo.disabled = true;
+            selected = null; undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
             await App.Store.set(STATE_KEY, doc);
             fitView();
         } catch (e) { toast(e.message || 'Could not open file.', true); }
@@ -939,7 +987,7 @@ export async function render(root, App) {
     };
     $('#pm-exp-svg').onclick = () => {
         const { svg } = buildExportSvg();
-        downloadBlob(new Blob([svg], { type: 'application/svg+xml;charset=utf-8' }), cleanFile(doc.name) + '.svg');
+        downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), cleanFile(doc.name) + '.svg');
     };
     $('#pm-exp-png').onclick = () => {
         const { svg, w, h } = buildExportSvg();
@@ -978,7 +1026,9 @@ export async function render(root, App) {
     const onKey = e => {
         if (!root.isConnected) return;
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.shiftKey) { e.preventDefault(); doRedo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(true); }
         else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) { e.preventDefault(); deleteSelected(); } }
         else if (e.key === 'Enter' && selected) { e.preventDefault(); editText(selected.type, selected.id); }

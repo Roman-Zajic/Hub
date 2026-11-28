@@ -26,6 +26,9 @@ const SHAPES = [
     { type: 'para',    label: 'Data',      w: 120, h: 60, icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
 ];
 
+const SIDES = ['T', 'R', 'B', 'L'];
+const SIDE_VEC = { T: [0, -1], R: [1, 0], B: [0, 1], L: [-1, 0] };
+
 const DEFAULT_DOC = () => ({
     version: 1,
     name: 'Business Process',
@@ -37,9 +40,9 @@ const DEFAULT_DOC = () => ({
         { id: 's4', type: 'pill',    x: 720, y: 180, w: 120, h: 40, color: 'mint',  label: 'Complete',       textDir: 'h', z: 4 }
     ],
     arrows: [
-        { id: 'a1', from: 's1', to: 's2', style: 'solid', label: '',    points: [], textDir: 'h', z: 5 },
-        { id: 'a2', from: 's2', to: 's3', style: 'solid', label: '',    points: [], textDir: 'h', z: 6 },
-        { id: 'a3', from: 's3', to: 's4', style: 'solid', label: 'Yes', points: [], textDir: 'h', z: 7 }
+        { id: 'a1', from: 's1', to: 's2', fromSide: 'R', toSide: 'L', style: 'solid', label: '',    points: [], textDir: 'h', z: 5 },
+        { id: 'a2', from: 's2', to: 's3', fromSide: 'R', toSide: 'L', style: 'solid', label: '',    points: [], textDir: 'h', z: 6 },
+        { id: 'a3', from: 's3', to: 's4', fromSide: 'R', toSide: 'L', style: 'solid', label: 'Yes', points: [], textDir: 'h', z: 7 }
     ]
 });
 
@@ -297,20 +300,18 @@ export async function render(root, App) {
         return edgePoint(s, s.x, s.y - hh - 100);
     }
 
-    // Returns orthogonal polyline [{ x, y, userIdx, insertAt }] + midpoint { mx, my } along the path
-    function arrowRoute(a) {
-        const s1 = shapeById(a.from), s2 = shapeById(a.to);
-        if (!s1 || !s2) return null;
-        const userPts = (a.points || []).map((p, i) => ({ x: snap(p.x), y: snap(p.y), userIdx: i, insertAt: i }));
-        const hasOpp = doc.arrows.some(o => o.id !== a.id && o.from === a.to && o.to === a.from);
+    function nearestPort(s, pt) {
+        let best = 'T', bestD = Infinity;
+        for (const side of SIDES) {
+            const p = cardinalAnchor(s, side);
+            const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+            if (d < bestD) { bestD = d; best = side; }
+        }
+        return best;
+    }
 
-        const firstTarget = userPts[0] || s2;
-        const lastSource = userPts.at(-1) || s1;
-        const side1 = anchorSide(s1, firstTarget.x, firstTarget.y);
-        const side2 = anchorSide(s2, lastSource.x, lastSource.y);
-        let p1 = cardinalAnchor(s1, side1);
-        let p2 = cardinalAnchor(s2, side2);
-
+    // Orthogonal routing between two shapes, or from a shape port to a free cursor point during drag
+    function buildOrthoPoints(s1, side1, p1, s2, side2, p2, userPts, hasOpp) {
         if (hasOpp && !userPts.length) {
             if (side1 === 'L' || side1 === 'R') { const off = side1 === 'R' ? -10 : 10; p1 = { x: p1.x, y: p1.y + off }; p2 = { x: p2.x, y: p2.y + off }; }
             else { const off = side1 === 'B' ? 10 : -10; p1 = { x: p1.x + off, y: p1.y }; p2 = { x: p2.x + off, y: p2.y }; }
@@ -323,16 +324,54 @@ export async function render(root, App) {
         };
 
         if (!userPts.length) {
-            const horiz1 = side1 === 'L' || side1 === 'R';
-            const horiz2 = side2 === 'L' || side2 === 'R';
-            if (horiz1 && horiz2 && p1.y !== p2.y) {
-                const mx = snap((p1.x + p2.x) / 2);
-                raw.push({ x: mx, y: p1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: p2.y, userIdx: -1, insertAt: 0 });
-            } else if (!horiz1 && !horiz2 && p1.x !== p2.x) {
-                const my = snap((p1.y + p2.y) / 2);
-                raw.push({ x: p1.x, y: my, userIdx: -1, insertAt: 0 }, { x: p2.x, y: my, userIdx: -1, insertAt: 0 });
-            } else if (p1.x !== p2.x && p1.y !== p2.y) {
-                pushElbow(p1.x, p1.y, p2.x, p2.y, horiz1, 0);
+            const [ex1, ey1] = SIDE_VEC[side1], [ex2, ey2] = SIDE_VEC[side2];
+            const horiz1 = ex1 !== 0, horiz2 = ex2 !== 0;
+            const GAP = 20;
+            const e1 = { x: p1.x + ex1 * GAP, y: p1.y + ey1 * GAP };
+            const e2 = { x: p2.x + ex2 * GAP, y: p2.y + ey2 * GAP };
+
+            if (side1 === side2) {
+                if (horiz1) {
+                    const xOut = ex1 > 0 ? Math.max(e1.x, e2.x) : Math.min(e1.x, e2.x);
+                    raw.push({ x: xOut, y: p1.y, userIdx: -1, insertAt: 0 }, { x: xOut, y: p2.y, userIdx: -1, insertAt: 0 });
+                } else {
+                    const yOut = ey1 > 0 ? Math.max(e1.y, e2.y) : Math.min(e1.y, e2.y);
+                    raw.push({ x: p1.x, y: yOut, userIdx: -1, insertAt: 0 }, { x: p2.x, y: yOut, userIdx: -1, insertAt: 0 });
+                }
+            } else if (horiz1 && horiz2) {
+                if ((p2.x - p1.x) * ex1 >= 20) {
+                    if (p1.y !== p2.y) {
+                        const mx = snap((p1.x + p2.x) / 2);
+                        raw.push({ x: mx, y: p1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: p2.y, userIdx: -1, insertAt: 0 });
+                    }
+                } else {
+                    const my = s2 ? (Math.abs(s2.y - s1.y) >= (s1.h + s2.h) / 2 + 20 ? snap((s1.y + s2.y) / 2) : Math.min(s1.y - s1.h / 2, s2.y - s2.h / 2) - 20)
+                                  : snap((p1.y + p2.y) / 2);
+                    raw.push({ x: e1.x, y: p1.y, userIdx: -1, insertAt: 0 }, { x: e1.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: p2.y, userIdx: -1, insertAt: 0 });
+                }
+            } else if (!horiz1 && !horiz2) {
+                if ((p2.y - p1.y) * ey1 >= 20) {
+                    if (p1.x !== p2.x) {
+                        const my = snap((p1.y + p2.y) / 2);
+                        raw.push({ x: p1.x, y: my, userIdx: -1, insertAt: 0 }, { x: p2.x, y: my, userIdx: -1, insertAt: 0 });
+                    }
+                } else {
+                    const mx = s2 ? (Math.abs(s2.x - s1.x) >= (s1.w + s2.w) / 2 + 20 ? snap((s1.x + s2.x) / 2) : Math.min(s1.x - s1.w / 2, s2.x - s2.w / 2) - 20)
+                                  : snap((p1.x + p2.x) / 2);
+                    raw.push({ x: p1.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e2.y, userIdx: -1, insertAt: 0 }, { x: p2.x, y: e2.y, userIdx: -1, insertAt: 0 });
+                }
+            } else if (horiz1 && !horiz2) {
+                if ((p2.x - p1.x) * ex1 >= 0 && (p1.y - p2.y) * ey2 >= 0) {
+                    pushElbow(p1.x, p1.y, p2.x, p2.y, true, 0);
+                } else {
+                    raw.push({ x: e1.x, y: p1.y, userIdx: -1, insertAt: 0 }, { x: e1.x, y: e2.y, userIdx: -1, insertAt: 0 }, { x: p2.x, y: e2.y, userIdx: -1, insertAt: 0 });
+                }
+            } else {
+                if ((p2.y - p1.y) * ey1 >= 0 && (p1.x - p2.x) * ex2 >= 0) {
+                    pushElbow(p1.x, p1.y, p2.x, p2.y, false, 0);
+                } else {
+                    raw.push({ x: p1.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: e2.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: e2.x, y: p2.y, userIdx: -1, insertAt: 0 });
+                }
             }
         } else {
             let prev = raw[0];
@@ -371,6 +410,21 @@ export async function render(root, App) {
             half -= segLens[i];
         }
         return { pts, mx, my };
+    }
+
+    function arrowRoute(a) {
+        const s1 = shapeById(a.from), s2 = shapeById(a.to);
+        if (!s1 || !s2) return null;
+        const userPts = (a.points || []).map((p, i) => ({ x: snap(p.x), y: snap(p.y), userIdx: i, insertAt: i }));
+        const hasOpp = doc.arrows.some(o => o.id !== a.id && o.from === a.to && o.to === a.from);
+
+        const firstTarget = userPts[0] || s2;
+        const lastSource = userPts.at(-1) || s1;
+        const side1 = a.fromSide || anchorSide(s1, firstTarget.x, firstTarget.y);
+        const side2 = a.toSide || anchorSide(s2, lastSource.x, lastSource.y);
+        const p1 = cardinalAnchor(s1, side1);
+        const p2 = cardinalAnchor(s2, side2);
+        return buildOrthoPoints(s1, side1, p1, s2, side2, p2, userPts, hasOpp);
     }
 
     function wrapLines(text, maxW, fs = 13) {
@@ -413,25 +467,28 @@ export async function render(root, App) {
         return geom + textSvg;
     }
 
-    function arrowMarkup(a, font, sel) {
-        const route = arrowRoute(a);
-        if (!route) return '';
-        const { pts, mx, my } = route;
+    function arrowStyleSvg(pts, style, sel, label, textDir, font, mx, my) {
         const pointsAttr = pts.map(p => `${p.x},${p.y}`).join(' ');
-        const dash = a.style === 'dashed' ? 'stroke-dasharray="7,5"' : a.style === 'dotted' ? 'stroke-dasharray="2,5" stroke-linecap="round"' : '';
+        const dash = style === 'dashed' ? 'stroke-dasharray="7,5"' : style === 'dotted' ? 'stroke-dasharray="2,5" stroke-linecap="round"' : '';
         const stroke = sel ? '#E1A01E' : '#005A5A';
         const hit = `<polyline points="${pointsAttr}" fill="none" stroke="transparent" stroke-width="14" stroke-linejoin="round"/>`;
         const line = `<polyline points="${pointsAttr}" fill="none" stroke="${stroke}" stroke-width="${sel ? 2.5 : 2}" stroke-linejoin="round" ${dash} marker-end="url(#pm-ah)"/>`;
         let lbl = '';
-        if (a.label) {
-            const w = Math.max(28, a.label.length * 7.5 + 14);
-            const rot = a.textDir === 'v' ? ` transform="rotate(-90 ${mx} ${my})"` : '';
+        if (label) {
+            const w = Math.max(28, label.length * 7.5 + 14);
+            const rot = textDir === 'v' ? ` transform="rotate(-90 ${mx} ${my})"` : '';
             lbl = `<g${rot}>` +
                   `<rect x="${mx - w / 2}" y="${my - 10}" width="${w}" height="20" rx="10" fill="#FFFFFF" stroke="${sel ? '#E1A01E' : '#D0ECEB'}" stroke-width="1.2"/>` +
-                  `<text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#012D2C" font-family="${esc(font)}" font-size="11" font-weight="600" style="pointer-events:none">${esc(a.label)}</text>` +
+                  `<text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#012D2C" font-family="${esc(font)}" font-size="11" font-weight="600" style="pointer-events:none">${esc(label)}</text>` +
                   `</g>`;
         }
         return hit + line + lbl;
+    }
+
+    function arrowMarkup(a, font, sel) {
+        const route = arrowRoute(a);
+        if (!route) return '';
+        return arrowStyleSvg(route.pts, a.style, sel, a.label, a.textDir, font, route.mx, route.my);
     }
 
     // ── Canvas rendering ─────────────────────────────────────────────────
@@ -455,7 +512,7 @@ export async function render(root, App) {
 
         let ov = '';
         const selShape = selected?.type === 'shape' ? shapeById(selected.id) : null;
-        if (selShape) {
+        if (selShape && drag?.mode !== 'connect') {
             const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
             const w = selShape.w + 8, h = selShape.h + 8;
             ov += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
@@ -484,15 +541,48 @@ export async function render(root, App) {
                 });
             }
         }
-        const portShape = selShape || (hoveredId ? shapeById(hoveredId) : null) || (connectFrom ? shapeById(connectFrom) : null);
-        if (portShape) {
-            [[0, -portShape.h / 2], [portShape.w / 2, 0], [0, portShape.h / 2], [-portShape.w / 2, 0]].forEach(([ox, oy]) => {
-                ov += `<circle class="pm-port" data-port="${portShape.id}" cx="${portShape.x + ox}" cy="${portShape.y + oy}" r="5" fill="#FFFFFF" stroke="#008282" stroke-width="2"/>`;
-            });
-        }
+
+        // Live preview arrow while dragging from a port
         if (drag?.mode === 'connect') {
-            ov += `<line x1="${drag.x1}" y1="${drag.y1}" x2="${drag.x2}" y2="${drag.y2}" stroke="#008282" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#pm-ah)" style="pointer-events:none"/>`;
+            const s1 = shapeById(drag.from);
+            const s2 = drag.targetId ? shapeById(drag.targetId) : null;
+            if (s1) {
+                const p1 = cardinalAnchor(s1, drag.fromSide);
+                let route;
+                if (s2 && drag.toSide) {
+                    const p2 = cardinalAnchor(s2, drag.toSide);
+                    const hasOpp = doc.arrows.some(o => o.from === s2.id && o.to === s1.id);
+                    route = buildOrthoPoints(s1, drag.fromSide, p1, s2, drag.toSide, p2, [], hasOpp);
+                } else {
+                    const [ex1] = SIDE_VEC[drag.fromSide];
+                    const side2 = ex1 !== 0
+                        ? (Math.abs(drag.x2 - p1.x) >= 20 ? (drag.x2 >= p1.x ? 'L' : 'R') : (drag.y2 >= p1.y ? 'T' : 'B'))
+                        : (Math.abs(drag.y2 - p1.y) >= 20 ? (drag.y2 >= p1.y ? 'T' : 'B') : (drag.x2 >= p1.x ? 'L' : 'R'));
+                    route = buildOrthoPoints(s1, drag.fromSide, p1, null, side2, { x: drag.x2, y: drag.y2 }, [], false);
+                }
+                ov += `<g style="pointer-events:none;opacity:0.88">${arrowStyleSvg(route.pts, arrowStyle, false, '', 'h', FONT, route.mx, route.my)}</g>`;
+            }
         }
+
+        // Connection ports: show on selected/hovered shape, and on both source & destination shapes while connecting
+        const portTargets = new Map();
+        const addPortShape = (s, activeSide) => { if (s) portTargets.set(s.id, { s, activeSide }); };
+        if (drag?.mode === 'connect') {
+            addPortShape(shapeById(drag.from), drag.fromSide);
+            if (drag.targetId) addPortShape(shapeById(drag.targetId), drag.toSide);
+        } else {
+            addPortShape(selShape, null);
+            if (hoveredId) addPortShape(shapeById(hoveredId), null);
+            if (connectFrom) addPortShape(shapeById(connectFrom), null);
+        }
+        portTargets.forEach(({ s, activeSide }) => {
+            SIDES.forEach(side => {
+                const p = cardinalAnchor(s, side);
+                const act = side === activeSide;
+                ov += `<circle class="pm-port" data-port="${s.id}" data-side="${side}" cx="${p.x}" cy="${p.y}" r="${act ? 6.5 : 5}" fill="${act ? '#E1A01E' : '#FFFFFF'}" stroke="${act ? '#012D2C' : '#008282'}" stroke-width="2"${drag?.mode === 'connect' ? ' style="pointer-events:none"' : ''}/>`;
+            });
+        });
+
         el.overlayG.innerHTML = ov;
         syncToolbar();
     }
@@ -565,12 +655,14 @@ export async function render(root, App) {
     }
 
     // ── Canvas pointer events ────────────────────────────────────────────
-    function addArrow(fromId, toId) {
+    function addArrow(fromId, toId, fromSide = '', toSide = '') {
         if (!fromId || !toId || fromId === toId) return;
-        if (doc.arrows.some(a => a.from === fromId && a.to === toId)) return toast('Those shapes are already connected.', true);
+        if (doc.arrows.some(a => a.from === fromId && a.to === toId && (a.fromSide || '') === fromSide && (a.toSide || '') === toSide)) {
+            return toast('Those connecting points are already linked.', true);
+        }
         pushUndo();
         const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
-        const a = { id: uid('a'), from: fromId, to: toId, style: arrowStyle, label: '', points: [], textDir: 'h', z: maxZ + 1 };
+        const a = { id: uid('a'), from: fromId, to: toId, fromSide, toSide, style: arrowStyle, label: '', points: [], textDir: 'h', z: maxZ + 1 };
         doc.arrows.push(a);
         selected = { type: 'arrow', id: a.id };
         scheduleSave(); draw();
@@ -613,7 +705,9 @@ export async function render(root, App) {
         if (portEl) {
             const s = shapeById(portEl.dataset.port);
             if (!s) return;
-            drag = { mode: 'connect', from: s.id, x1: s.x, y1: s.y, x2: pt.x, y2: pt.y };
+            const fromSide = portEl.dataset.side || anchorSide(s, pt.x, pt.y);
+            const p1 = cardinalAnchor(s, fromSide);
+            drag = { mode: 'connect', from: s.id, fromSide, x1: p1.x, y1: p1.y, x2: p1.x, y2: p1.y, targetId: null, toSide: null };
             draw(); return;
         }
         if (resEl && selected?.type === 'shape') {
@@ -681,6 +775,18 @@ export async function render(root, App) {
         }
     });
 
+    function findTargetShape(pt, excludeId) {
+        let best = null, bestD = Infinity;
+        for (const s of doc.shapes) {
+            if (s.id === excludeId) continue;
+            if (Math.abs(pt.x - s.x) <= s.w / 2 + 16 && Math.abs(pt.y - s.y) <= s.h / 2 + 16) {
+                const d = Math.hypot(pt.x - s.x, pt.y - s.y);
+                if (d < bestD) { bestD = d; best = s; }
+            }
+        }
+        return best;
+    }
+
     const onMove = e => {
         if (!root.isConnected) return;
         if (!drag) {
@@ -721,7 +827,16 @@ export async function render(root, App) {
                 draw();
             }
         } else if (drag.mode === 'connect') {
-            drag.x2 = snap(pt.x); drag.y2 = snap(pt.y);
+            const target = findTargetShape(pt, drag.from);
+            if (target) {
+                drag.targetId = target.id;
+                drag.toSide = nearestPort(target, pt);
+                const tp = cardinalAnchor(target, drag.toSide);
+                drag.x2 = tp.x; drag.y2 = tp.y;
+            } else {
+                drag.targetId = null; drag.toSide = null;
+                drag.x2 = snap(pt.x); drag.y2 = snap(pt.y);
+            }
             draw();
         } else if (drag.mode === 'arrowPt') {
             const a = arrowById(drag.id);
@@ -788,9 +903,7 @@ export async function render(root, App) {
                 scheduleSave(); draw();
             }
         } else if (d.mode === 'connect') {
-            const pt = toWorld(e);
-            const target = doc.shapes.find(s => s.id !== d.from && Math.abs(pt.x - s.x) <= s.w / 2 + 10 && Math.abs(pt.y - s.y) <= s.h / 2 + 10);
-            if (target) addArrow(d.from, target.id);
+            if (d.targetId && d.toSide) addArrow(d.from, d.targetId, d.fromSide, d.toSide);
             else draw();
         }
     };

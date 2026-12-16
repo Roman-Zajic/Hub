@@ -28,7 +28,7 @@ export const meta = { title: 'Live Transcript' };
    ───────────────────────────────────────────────────────────────────────── */
 
 const KEY_PREFS = 'transcript_prefs', KEY_DAY = 'transcript_day_', KEY_DAYS = 'transcript_days', FOLDER = 'Audio Notes';
-const MAX_VIEW = 60000, MAX_DAYS = 10, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
+const MAX_VIEW = 60000, MAX_DAYS = 10, PROBE_DAYS = 30, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
 const LANGS = [['en-US', 'English (US)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch']];   // one language for both sources
 const STEPS = 96;   // 24 hours in 15-minute increments
 
@@ -45,6 +45,7 @@ const CAN_PRIVATE = HAS_TRACK || !MOBILE;                   // phones cannot rec
 const p2 = window.App.pad;   // shared helper (app.js)
 const clock = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 const dayOf = ts => { const d = new Date(ts); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+const addDays = (ts, delta) => { const d = new Date(ts); d.setDate(d.getDate() + delta); return dayOf(d.getTime()); };
 const fmtStep = st => `${p2(Math.floor((st * 15) / 60))}:${p2((st * 15) % 60)}`;
 const words = s => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
 const say = (o, msg, err) => { if (!o.quiet) toast(msg, err); };
@@ -60,6 +61,7 @@ let view = '';                                   // what the text box shows in L
 let reviewDay = '', reviewText = '';             // read-only day selected from the date dropdown ('' = Live)
 let startStep = 0, endStep = STEPS;              // 15-minute slicer range: 0..96 (00:00..24:00)
 let cachedDays = [], knownDays = new Set(), lastDaysKey = null, daysLoaded = false, refreshPromise = null;
+let syncedDay = '', warming = false;
 const dayCache = new Map();
 let pending = [], flushTo = null, flushing = false, disk = CAN_FOLDER ? 'ok' : 'browser', lastFlush = 0;   // lines waiting for the disk: {day, text}
 let unlock = null, wake = null, lockWanted = false, phoneNote = false;
@@ -225,17 +227,77 @@ function rememberDay(day) {
     renderDaysSelect();
 }
 
+async function probeDays(dir, list) {
+    const found = await Promise.all(list.map(d =>
+        dir.getFileHandle(`Transcript ${d}.txt`).then(() => d, () => null)
+    ));
+    return found.filter(Boolean);
+}
+
+async function warmCache() {
+    if (!CAN_FOLDER || warming || !cachedDays.length) return;
+    warming = true;
+    try {
+        const dir = await Local.dir(FOLDER, false);
+        const today = dayOf(Date.now());
+        for (const day of cachedDays) {
+            if (day === today && syncedDay === day) continue;
+            if (day !== today && (dayCache.has(day) || (await Store.get(KEY_DAY + day)) != null)) continue;
+            try {
+                const fh = await dir.getFileHandle(`Transcript ${day}.txt`);
+                const text = await (await fh.getFile()).text();
+                dayCache.set(day, text);
+                await Store.set(KEY_DAY + day, text);
+                if (day === today) syncedDay = day;
+            } catch { /* ignore */ }
+        }
+        const keep = new Set(cachedDays.map(d => KEY_DAY + d));
+        const db = await Store.getDb();
+        await new Promise(res => {
+            const tx = db.transaction('kv_store', 'readwrite');
+            const store = tx.objectStore('kv_store');
+            const req = store.getAllKeys();
+            req.onsuccess = () => {
+                for (const k of req.result || []) {
+                    if (String(k).startsWith(KEY_DAY) && !keep.has(k)) store.delete(k);
+                }
+            };
+            tx.oncomplete = res;
+            tx.onerror = res;
+        });
+    } catch { /* ignore */ }
+    warming = false;
+}
+
 async function refreshDays(interactive = false) {
     if (refreshPromise) return refreshPromise;
     refreshPromise = (async () => {
-        const days = [];
+        let days = [];
         try {
             if (CAN_FOLDER) {
                 const dir = await Local.dir(FOLDER, interactive);
-                for await (const entry of dir.values()) {
-                    const m = entry.kind === 'file' && entry.name.match(/^Transcript (\d{4}-\d{2}-\d{2})\.txt$/);
-                    if (m) days.push(m[1]);
+                const now = Date.now(), set = new Set();
+                if (cachedDays.length >= MAX_DAYS) {
+                    const recent = [];
+                    for (let i = 0; i < PROBE_DAYS; i++) {
+                        const d = addDays(now, -i);
+                        recent.push(d);
+                        if (d <= cachedDays[0]) break;
+                    }
+                    const check = [...new Set([...recent, ...cachedDays])];
+                    (await probeDays(dir, check)).forEach(d => set.add(d));
                 }
+                if (set.size < MAX_DAYS) {
+                    const recent30 = Array.from({ length: PROBE_DAYS }, (_, i) => addDays(now, -i));
+                    (await probeDays(dir, recent30)).forEach(d => set.add(d));
+                }
+                if (set.size < MAX_DAYS) {
+                    for await (const entry of dir.values()) {
+                        const m = entry.kind === 'file' && entry.name.match(/^Transcript (\d{4}-\d{2}-\d{2})\.txt$/);
+                        if (m) set.add(m[1]);
+                    }
+                }
+                days = [...set];
             } else {
                 const db = await Store.getDb();
                 const keys = await new Promise((res, rej) => {
@@ -254,6 +316,7 @@ async function refreshDays(interactive = false) {
             daysLoaded = true;
             Store?.set(KEY_DAYS, cachedDays).catch(() => {});
             renderDaysSelect();
+            warmCache();
         } catch (e) {
             if (e?.message === 'NEEDS_PERMISSION' && !interactive) armGesture();
         } finally {
@@ -271,12 +334,23 @@ async function openDay(day) {
         paint();
         return;
     }
-    if (dayCache.has(day)) {
+    const today = dayOf(Date.now());
+    const finish = text => {
         const extra = pending.filter(p => p.day === day).map(p => p.text).join('');
-        reviewText = (dayCache.get(day) + extra).replace(/\r\n/g, '\n');
+        reviewText = (text + extra).replace(/\r\n/g, '\n');
         renderLog('top');
         paint();
-        return;
+    };
+    if (dayCache.has(day) && (day !== today || syncedDay === day)) {
+        return finish(dayCache.get(day));
+    }
+    if (day !== today || !CAN_FOLDER) {
+        const stored = await Store.get(KEY_DAY + day);
+        if (reviewDay !== day) return;
+        if (typeof stored === 'string') {
+            dayCache.set(day, stored);
+            return finish(stored);
+        }
     }
     if (ui.ta?.isConnected) { ui.ta.readOnly = true; ui.ta.value = `Loading ${day}…`; }
     try {
@@ -286,25 +360,31 @@ async function openDay(day) {
                 const dir = await Local.dir(FOLDER, true);
                 const fh = await dir.getFileHandle(`Transcript ${day}.txt`);
                 text = await (await fh.getFile()).text();
+                if (day === today) syncedDay = day;
             } catch (e) {
-                if (e?.message === 'NO_FOLDER' || e?.name === 'NotFoundError') text = (await Store.get(KEY_DAY + day)) || '';
-                else throw e;
+                if (e?.message === 'NO_FOLDER') text = (await Store.get(KEY_DAY + day)) || '';
+                else if (e?.name === 'NotFoundError') {
+                    cachedDays = cachedDays.filter(d => d !== day);
+                    knownDays = new Set(cachedDays);
+                    Store?.set(KEY_DAYS, cachedDays).catch(() => {});
+                    renderDaysSelect();
+                    throw e;
+                } else throw e;
             }
         } else {
             text = (await Store.get(KEY_DAY + day)) || '';
         }
         if (reviewDay !== day) return;
         dayCache.set(day, text);
-        const extra = pending.filter(p => p.day === day).map(p => p.text).join('');
-        reviewText = (text + extra).replace(/\r\n/g, '\n');
-        renderLog('top');
+        Store?.set(KEY_DAY + day, text).catch(() => {});
+        finish(text);
     } catch (e) {
         toast(`Could not load transcript for ${day}: ${e.message}`, true);
         reviewDay = '';
         reviewText = '';
         renderLog('bottom');
+        paint();
     }
-    paint();
 }
 
 // ── Log: text box (tail only) + disk (everything) ─────────────────────────
@@ -383,8 +463,16 @@ async function flush(interactive = false) {   // append everything pending to to
                 const w = await fh.createWritable({ keepExistingData: true });
                 await w.write({ type: 'write', position: size, data: text });
                 await w.close();                      // close() is what commits the data to disk
-            } else await Store.set(KEY_DAY + day, ((await Store.get(KEY_DAY + day)) || '') + text);
-            dayCache.delete(day);
+                if (dayCache.has(day) && (day !== dayOf(Date.now()) || syncedDay === day)) {
+                    const updated = dayCache.get(day) + text;
+                    dayCache.set(day, updated);
+                    Store.set(KEY_DAY + day, updated).catch(() => {});
+                }
+            } else {
+                const updated = ((await Store.get(KEY_DAY + day)) || '') + text;
+                await Store.set(KEY_DAY + day, updated);
+                dayCache.set(day, updated);
+            }
             rememberDay(day);
             pending.splice(0, n);
         }
@@ -772,7 +860,7 @@ export async function boot(App) {
     document.addEventListener('freeze', () => flush());
     window.addEventListener('pagehide', () => flush());
     window.addEventListener('app:folder-changed', async () => {   // fired by Settings after you pick the working directory
-        daysLoaded = false; dayCache.clear(); cachedDays = []; knownDays.clear();
+        daysLoaded = false; syncedDay = ''; dayCache.clear(); cachedDays = []; knownDays.clear();
         await checkDisk(true);
         refreshDays(false);
         if (!running && !busy && !stoppedByUser) start(false);   // the folder was the missing piece: begin now

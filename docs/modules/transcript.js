@@ -11,8 +11,8 @@ export const meta = { title: 'Live Transcript' };
    - <sys> = a browser share with audio (pick the call's tab, or Entire screen + "Also share system audio"): one pick per session.
      <mic> = the microphone, allowed once. Both streams are kept for the whole session (no repeated prompts).
    - Stop releases the microphone and system audio. Press Start (or reload) to begin again.
-   - The text box is yours: select, edit, delete and copy freely. Edits change the on-screen copy only; the file on disk is append-only.
-   - Use the date dropdown to load any saved YYYY-MM-DD transcript for read-only review; live recording continues in the background.
+   - The text box is yours: select, edit and copy freely. Edits change the on-screen copy only; the file on disk is append-only.
+   - Use the Day dropdown and 15-minute Hours slicer to review any saved YYYY-MM-DD transcript (read-only); live recording continues untouched.
    - Working directory: chosen once in Settings. The folder name for transcripts is FOLDER below.
      Browsers that cannot write to a folder (Chrome on Android, Firefox, Safari) keep the transcript in this browser instead;
      the Download button then saves today's text as a .txt file.
@@ -29,6 +29,7 @@ export const meta = { title: 'Live Transcript' };
 
 const KEY_PREFS = 'transcript_prefs', KEY_DAY = 'transcript_day_', FOLDER = 'Audio Notes', MAX_VIEW = 60000, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
 const LANGS = [['en-US', 'English (US)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch']];   // one language for both sources
+const STEPS = 96;   // 24 hours in 15-minute increments
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // Builds that can recognize from an audio track (needed for <sys>) also have processLocally (on-device). Chrome Android has neither.
@@ -43,6 +44,7 @@ const CAN_PRIVATE = HAS_TRACK || !MOBILE;                   // phones cannot rec
 const p2 = window.App.pad;   // shared helper (app.js)
 const clock = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 const dayOf = ts => { const d = new Date(ts); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+const fmtStep = st => `${p2(Math.floor((st * 15) / 60))}:${p2((st * 15) % 60)}`;
 const words = s => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
 const say = (o, msg, err) => { if (!o.quiet) toast(msg, err); };
 
@@ -55,7 +57,8 @@ let Store = null, Local = null, loaded = null, booted = false;
 let running = false, busy = false, stoppedByUser = false, armed = false, watchIv = null;
 let view = '';                                   // what the text box shows in Live mode (the tail of today); the full record is on disk
 let reviewDay = '', reviewText = '';             // read-only day selected from the date dropdown ('' = Live)
-let knownDays = new Set();
+let startStep = 0, endStep = STEPS;              // 15-minute slicer range: 0..96 (00:00..24:00)
+let knownDays = new Set(), lastDaysKey = null, refreshingDays = false;
 let pending = [], flushTo = null, flushing = false, disk = CAN_FOLDER ? 'ok' : 'browser', lastFlush = 0;   // lines waiting for the disk: {day, text}
 let unlock = null, wake = null, lockWanted = false, phoneNote = false;
 let recentSys = [];                              // last <sys> lines, used to drop the mic's echo of the speakers
@@ -64,6 +67,7 @@ const usable = s => s.on && (s.name === 'mic' || CAN_SYS);
 const onDevice = () => prefs.local && CAN_PRIVATE;   // the engine really in use
 const live = s => HAS_TRACK ? s.track?.readyState === 'live' : s.name === 'mic';   // without track support the recognizer reads the mic itself
 const state = s => s.name === 'sys' && !CAN_SYS ? 'unsupported' : !s.on ? 'off' : s.fatal ? 'error' : live(s) ? (running ? 'live' : 'ready') : s.name === 'sys' ? 'not shared — click <sys>' : 'no mic';
+const isFullDay = () => startStep === 0 && endStep === STEPS;
 
 function savePrefs() {
     Store?.set(KEY_PREFS, { lang: prefs.lang, local: prefs.local, save: prefs.save, mic: S.mic.on, sys: S.sys.on }).catch(() => {});
@@ -108,6 +112,22 @@ function level() {
     return 'ok';
 }
 const DOT = { idle: '#9ca3af', ok: 'var(--teal-400)', warn: 'var(--amber)', bad: 'var(--red)' };
+
+function paintSlider() {
+    if (!ui.root?.isConnected) return;
+    const p1 = (startStep / STEPS) * 100, p2p = (endStep / STEPS) * 100;
+    ui.sliderFill.style.left = p1 + '%';
+    ui.sliderFill.style.width = (p2p - p1) + '%';
+    ui.thStart.style.left = p1 + '%';
+    ui.thEnd.style.left = p2p + '%';
+    ui.thStart.style.zIndex = startStep > STEPS / 2 ? '2' : '1';
+    ui.thEnd.style.zIndex = startStep > STEPS / 2 ? '1' : '2';
+    ui.thStart.setAttribute('aria-valuenow', startStep);
+    ui.thEnd.setAttribute('aria-valuenow', endStep);
+    ui.rangeLbl.textContent = `${fmtStep(startStep)} – ${fmtStep(endStep)}`;
+    ui.rangeAll.disabled = isFullDay();
+}
+
 function paint() {
     if (!ui.root?.isConnected) return;
     ui.toggle.textContent = running ? 'Stop' : 'Start';
@@ -134,6 +154,7 @@ function paint() {
     ui.saveBtns.forEach(b => b.classList.toggle('on', prefs.save));
     ui.lang.value = prefs.lang;
     if (ui.day) ui.day.value = reviewDay;
+    paintSlider();
 }
 function paintLive() {
     if (!ui.root?.isConnected) return;
@@ -141,9 +162,47 @@ function paintLive() {
     ui.liveSys.textContent = S.sys.interim ? '<sys> ' + S.sys.interim : '';
 }
 
-// ── Saved day selector (read-only review) ─────────────────────────────────
+// ── Saved day selector & hour-range filter (read-only review) ────────────
+function sliceByHours(text) {
+    if (!text || isFullDay()) return text;
+    const sSec = startStep * 900, eSec = endStep * 900;
+    const lines = text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n');
+    const out = [];
+    let keep = false;
+    for (const line of lines) {
+        const m = line.match(/^\[(\d{2}):(\d{2}):(\d{2})\]/);
+        if (m) {
+            const sec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+            keep = sec >= sSec && sec < eSec;
+        }
+        if (keep) out.push(line);
+    }
+    return out.length ? out.join('\n') + '\n' : '';
+}
+
+function renderLog(scrollMode = 'keep') {
+    const ta = ui.ta;
+    if (!ta?.isConnected) return;
+    const full = isFullDay();
+    ta.readOnly = Boolean(reviewDay || !full);
+    if (reviewDay) {
+        if (!reviewText) {
+            ta.value = `(No transcript entries for ${reviewDay})`;
+        } else {
+            const sliced = sliceByHours(reviewText);
+            ta.value = sliced || `(No transcript entries for ${reviewDay} between ${fmtStep(startStep)} and ${fmtStep(endStep)})`;
+        }
+        if (scrollMode === 'top') ta.scrollTop = 0;
+    } else {
+        ta.value = full ? view : sliceByHours(view);
+        if (scrollMode === 'bottom') ta.scrollTop = ta.scrollHeight;
+        else if (scrollMode === 'top') ta.scrollTop = 0;
+    }
+}
+
 async function refreshDays(interactive = false) {
-    if (!ui.day?.isConnected) return;
+    if (!ui.day?.isConnected || refreshingDays) return;
+    refreshingDays = true;
     const days = [];
     try {
         if (CAN_FOLDER) {
@@ -164,42 +223,56 @@ async function refreshDays(interactive = false) {
                 if (m) days.push(m[1]);
             }
         }
-    } catch { return; }
+    } catch (e) {
+        refreshingDays = false;
+        if (e?.message === 'NEEDS_PERMISSION' && !interactive) armGesture();
+        return;
+    }
+    refreshingDays = false;
     days.sort((a, b) => b.localeCompare(a));
     knownDays = new Set(days);
     if (!ui.day?.isConnected) return;
-    ui.day.innerHTML = '<option value="">Live (today)</option>' +
-        days.map(d => `<option value="${d}"${d === reviewDay ? ' selected' : ''}>${d}</option>`).join('');
+    const key = days.join(',');
+    if (key !== lastDaysKey) {
+        lastDaysKey = key;
+        ui.day.innerHTML = '<option value="">Live (today)</option>' +
+            days.map(d => `<option value="${d}">${d}</option>`).join('');
+    }
+    ui.day.value = reviewDay;
 }
 
 async function openDay(day) {
     reviewDay = day;
     if (!day) {
         reviewText = '';
-        if (ui.ta?.isConnected) { ui.ta.value = view; ui.ta.scrollTop = ui.ta.scrollHeight; }
+        renderLog('bottom');
         paint();
         return;
     }
+    if (ui.ta?.isConnected) { ui.ta.readOnly = true; ui.ta.value = `Loading ${day}…`; }
     try {
         let text = '';
         if (CAN_FOLDER) {
-            const dir = await Local.dir(FOLDER, true);
-            const fh = await dir.getFileHandle(`Transcript ${day}.txt`);
-            text = await (await fh.getFile()).text();
+            try {
+                const dir = await Local.dir(FOLDER, true);
+                const fh = await dir.getFileHandle(`Transcript ${day}.txt`);
+                text = await (await fh.getFile()).text();
+            } catch (e) {
+                if (e?.message === 'NO_FOLDER' || e?.name === 'NotFoundError') text = (await Store.get(KEY_DAY + day)) || '';
+                else throw e;
+            }
         } else {
             text = (await Store.get(KEY_DAY + day)) || '';
         }
         if (reviewDay !== day) return;
-        reviewText = text;
-        if (ui.ta?.isConnected) {
-            ui.ta.value = text || `(No transcript entries for ${day})`;
-            ui.ta.scrollTop = 0;
-        }
+        const extra = pending.filter(p => p.day === day).map(p => p.text).join('');
+        reviewText = (text + extra).replace(/\r\n/g, '\n');
+        renderLog('top');
     } catch (e) {
         toast(`Could not load transcript for ${day}: ${e.message}`, true);
         reviewDay = '';
         reviewText = '';
-        if (ui.ta?.isConnected) { ui.ta.value = view; ui.ta.scrollTop = ui.ta.scrollHeight; }
+        renderLog('bottom');
     }
     paint();
 }
@@ -207,24 +280,33 @@ async function openDay(day) {
 // ── Log: text box (tail only) + disk (everything) ─────────────────────────
 function addView(line) {
     view += line;
-    const ta = ui.ta, shown = !reviewDay && ta?.isConnected, editing = shown && document.activeElement === ta;
+    const full = isFullDay();
+    const ta = ui.ta, shown = !reviewDay && ta?.isConnected, editing = shown && full && document.activeElement === ta;
     if (view.length > MAX_VIEW && !editing) {   // all-day sessions: keep the box small (the file has it all); never trim while you are in the box
         view = view.slice(-Math.floor(MAX_VIEW * 0.75));
         view = view.slice(view.indexOf('\n') + 1);
-        if (shown) { ta.value = view; ta.scrollTop = ta.scrollHeight; }
+        if (shown) renderLog('bottom');
         return;
     }
     if (shown) {
+        if (!full) {
+            const m = line.match(/^\[(\d{2}):(\d{2}):(\d{2})\]/);
+            if (m) {
+                const sec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+                if (sec < startStep * 900 || sec >= endStep * 900) return;
+            }
+        }
         const len = ta.value.length, stick = ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 40;   // follow the end only if you are at the end
         const atEnd = ta.selectionStart === len && ta.selectionEnd === len;                              // caret at the very end keeps following
         ta.setRangeText(line, len, len, 'preserve');                                                   // new text goes to the end; your selection / caret stay put
         if (atEnd) ta.setSelectionRange(ta.value.length, ta.value.length);
         if (stick) ta.scrollTop = ta.scrollHeight;
-        view = ta.value;   // keep the stored copy equal to what you see (it may contain your edits)
+        if (full) view = ta.value;   // keep the stored copy equal to what you see (it may contain your edits)
     }
 }
 function clearView() {   // clears the text box only; the file on disk is untouched
-    if (reviewDay) reviewText = ''; else view = '';
+    if (reviewDay) { reviewDay = ''; reviewText = ''; renderLog('bottom'); paint(); return; }
+    view = '';
     if (ui.ta?.isConnected) { ui.ta.value = ''; ui.ta.focus(); }
 }
 function emit(t, tag, text) {
@@ -532,11 +614,29 @@ const TEMPLATE = `
       <select class="input" id="lt-lang" title="Language" style="width:auto;height:30px;font-size:.75rem;padding:0 6px">${LANGS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
       <div class="seg"><button data-eng="1" title="On-device: your audio never leaves this computer">Private</button><button data-eng="0" title="The browser's online speech service: usually more accurate, but audio is sent to Google / Microsoft">Cloud</button></div>
       <div class="seg"><button data-save title="Write the transcript to a .txt file in the Audio Notes folder">Save to file</button></div>
-      <select class="input" id="lt-day" title="Load a saved day's transcript to review (read-only)" style="width:auto;height:30px;font-size:.75rem;padding:0 6px"><option value="">Live (today)</option></select>
       <button class="btn btn-outline btn-sm" id="lt-clear" style="height:30px" title="Clear the text box (the saved file is not touched)">Clear</button>
       <button class="btn btn-outline btn-sm" id="lt-dl" style="height:30px" title="Save today's transcript as a .txt file" hidden>Download</button>
     </div>
     <div class="banner-actions"><button class="btn-icon" id="lt-dot" aria-label="Status"><span id="lt-dotc" style="display:block;width:10px;height:10px;border-radius:50%;background:#9ca3af"></span></button></div>
+  </div>
+  <div class="toolbar" style="padding:6px 12px;gap:10px">
+    <div class="toolbar-group">
+      <span class="toolbar-label">Day</span>
+      <select class="input" id="lt-day" title="Load a saved day's transcript to review (read-only)" style="width:auto;height:30px;font-size:.75rem;padding:0 6px"><option value="">Live (today)</option></select>
+    </div>
+    <div class="toolbar-sep"></div>
+    <div class="toolbar-group" style="flex:1;min-width:220px;gap:10px">
+      <span class="toolbar-label">Hours</span>
+      <span id="lt-range-lbl" style="font-size:.75rem;font-weight:600;color:var(--teal-900);font-variant-numeric:tabular-nums;min-width:88px">00:00 – 24:00</span>
+      <div id="lt-slider" style="position:relative;flex:1;min-width:120px;height:24px;display:flex;align-items:center;cursor:pointer;touch-action:none;user-select:none">
+        <div style="position:relative;width:100%;height:6px;background:var(--surface-in);border:1px solid var(--border);border-radius:3px">
+          <div id="lt-slider-fill" style="position:absolute;top:-1px;bottom:-1px;background:var(--teal-700);border-radius:3px"></div>
+        </div>
+        <div id="lt-th-start" role="slider" tabindex="0" aria-label="Start time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="0" style="position:absolute;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
+        <div id="lt-th-end" role="slider" tabindex="0" aria-label="End time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="96" style="position:absolute;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
+      </div>
+      <button class="btn btn-outline btn-sm" id="lt-range-all" style="height:28px">All</button>
+    </div>
   </div>
   <textarea class="editor-textarea" id="lt-log" spellcheck="false" placeholder="The transcript appears here. It starts by itself and is saved to the “Audio Notes” folder inside your working directory. You can select, edit and copy the text."></textarea>
   <div class="hint" style="min-height:2.9em"><div id="lt-live-mic"></div><div id="lt-live-sys"></div></div>
@@ -549,11 +649,13 @@ export async function render(root, App) {
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     Object.assign(ui, {
         root, ta: $('#lt-log'), toggle: $('#lt-toggle'), dl: $('#lt-dl'), dot: $('#lt-dot'), dotc: $('#lt-dotc'), lang: $('#lt-lang'), day: $('#lt-day'),
+        slider: $('#lt-slider'), sliderFill: $('#lt-slider-fill'), thStart: $('#lt-th-start'), thEnd: $('#lt-th-end'),
+        rangeLbl: $('#lt-range-lbl'), rangeAll: $('#lt-range-all'),
         liveMic: $('#lt-live-mic'), liveSys: $('#lt-live-sys'),
         srcBtns: all('[data-src]'), engBtns: all('[data-eng]'), saveBtns: all('[data-save]')
     });
-    ui.ta.value = reviewDay ? reviewText : view;
-    ui.ta.scrollTop = reviewDay ? 0 : ui.ta.scrollHeight;
+    lastDaysKey = null;
+    renderLog(reviewDay ? 'top' : 'bottom');
     ui.dl.hidden = CAN_FOLDER;   // with a working directory the file is already on disk
     ui.dl.onclick = download;
     if (!CAN_FOLDER) ui.saveBtns.forEach(b => { b.textContent = 'Keep text'; b.title = 'Keep the transcript in this browser (Download saves it as a .txt file)'; });
@@ -561,12 +663,61 @@ export async function render(root, App) {
     ui.srcBtns.forEach(b => b.onclick = () => toggleSrc(S[b.dataset.src]));
     ui.engBtns.forEach(b => b.onclick = () => setEngine(b.dataset.eng === '1'));
     ui.saveBtns.forEach(b => b.onclick = () => setSave(!prefs.save));
-    ui.ta.oninput = () => { if (reviewDay) reviewText = ui.ta.value; else view = ui.ta.value; };   // your edits stay on-screen only; disk files are never modified
+    ui.ta.oninput = () => { if (!reviewDay && isFullDay()) view = ui.ta.value; };   // your edits stay on-screen only; disk files are never modified
     $('#lt-clear').onclick = clearView;
     ui.dot.onclick = () => toast(statusText(), level() === 'bad');   // tap the dot for the details (works on mobile too)
     ui.lang.onchange = () => setLang(ui.lang.value);
+    ui.day.onpointerdown = () => { if (CAN_FOLDER && lastDaysKey === null) refreshDays(true); };
     ui.day.onchange = () => openDay(ui.day.value);
     ui.toggle.onclick = () => running ? stop() : start(true);
+
+    // 15-minute hour range slicer
+    const stepFromClientX = cx => {
+        const r = ui.slider.getBoundingClientRect();
+        if (!r.width) return 0;
+        const ratio = Math.min(1, Math.max(0, (cx - r.left) / r.width));
+        return Math.round(ratio * STEPS);
+    };
+    const setSteps = (s, e) => {
+        s = Math.max(0, Math.min(STEPS - 1, s));
+        e = Math.max(1, Math.min(STEPS, e));
+        if (s >= e || (s === startStep && e === endStep)) return;
+        startStep = s; endStep = e;
+        paintSlider();
+        renderLog(reviewDay ? 'top' : 'bottom');
+    };
+    let dragHandle = null;
+    ui.slider.onpointerdown = e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const st = stepFromClientX(e.clientX);
+        if (e.target === ui.thStart) dragHandle = 'start';
+        else if (e.target === ui.thEnd) dragHandle = 'end';
+        else dragHandle = Math.abs(st - startStep) <= Math.abs(st - endStep) ? 'start' : 'end';
+        (dragHandle === 'start' ? ui.thStart : ui.thEnd).focus();
+        ui.slider.setPointerCapture?.(e.pointerId);
+        if (dragHandle === 'start') setSteps(Math.min(st, endStep - 1), endStep);
+        else setSteps(startStep, Math.max(st, startStep + 1));
+    };
+    ui.slider.onpointermove = e => {
+        if (!dragHandle) return;
+        const st = stepFromClientX(e.clientX);
+        if (dragHandle === 'start') setSteps(Math.min(st, endStep - 1), endStep);
+        else setSteps(startStep, Math.max(st, startStep + 1));
+    };
+    const endSlide = () => { dragHandle = null; };
+    ui.slider.onpointerup = endSlide;
+    ui.slider.onpointercancel = endSlide;
+    ui.thStart.onkeydown = e => {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); setSteps(startStep - 1, endStep); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); setSteps(Math.min(startStep + 1, endStep - 1), endStep); }
+    };
+    ui.thEnd.onkeydown = e => {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); setSteps(startStep, Math.max(endStep - 1, startStep + 1)); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); setSteps(startStep, endStep + 1); }
+    };
+    ui.rangeAll.onclick = () => setSteps(0, STEPS);
+
     paint(); paintLive();
     refreshDays(false);
 }

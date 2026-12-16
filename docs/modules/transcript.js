@@ -12,7 +12,7 @@ export const meta = { title: 'Live Transcript' };
      <mic> = the microphone, allowed once. Both streams are kept for the whole session (no repeated prompts).
    - Stop releases the microphone and system audio. Press Start (or reload) to begin again.
    - The text box is yours: select, edit and copy freely. Edits change the on-screen copy only; the file on disk is append-only.
-   - Use the Day dropdown and 15-minute Hours slicer to review any saved YYYY-MM-DD transcript (read-only); live recording continues untouched.
+   - Use the Day dropdown (last 10 transcripts) and 15-minute Hours slicer to review any saved YYYY-MM-DD transcript (read-only); live recording continues untouched.
    - Working directory: chosen once in Settings. The folder name for transcripts is FOLDER below.
      Browsers that cannot write to a folder (Chrome on Android, Firefox, Safari) keep the transcript in this browser instead;
      the Download button then saves today's text as a .txt file.
@@ -27,7 +27,8 @@ export const meta = { title: 'Live Transcript' };
    - No CSS in this file: every class used here is defined in styles.css.
    ───────────────────────────────────────────────────────────────────────── */
 
-const KEY_PREFS = 'transcript_prefs', KEY_DAY = 'transcript_day_', FOLDER = 'Audio Notes', MAX_VIEW = 60000, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
+const KEY_PREFS = 'transcript_prefs', KEY_DAY = 'transcript_day_', KEY_DAYS = 'transcript_days', FOLDER = 'Audio Notes';
+const MAX_VIEW = 60000, MAX_DAYS = 10, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
 const LANGS = [['en-US', 'English (US)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch']];   // one language for both sources
 const STEPS = 96;   // 24 hours in 15-minute increments
 
@@ -58,7 +59,8 @@ let running = false, busy = false, stoppedByUser = false, armed = false, watchIv
 let view = '';                                   // what the text box shows in Live mode (the tail of today); the full record is on disk
 let reviewDay = '', reviewText = '';             // read-only day selected from the date dropdown ('' = Live)
 let startStep = 0, endStep = STEPS;              // 15-minute slicer range: 0..96 (00:00..24:00)
-let knownDays = new Set(), lastDaysKey = null, refreshingDays = false;
+let cachedDays = [], knownDays = new Set(), lastDaysKey = null, daysLoaded = false, refreshPromise = null;
+const dayCache = new Map();
 let pending = [], flushTo = null, flushing = false, disk = CAN_FOLDER ? 'ok' : 'browser', lastFlush = 0;   // lines waiting for the disk: {day, text}
 let unlock = null, wake = null, lockWanted = false, phoneNote = false;
 let recentSys = [];                              // last <sys> lines, used to drop the mic's echo of the speakers
@@ -79,6 +81,11 @@ async function loadState() {
     prefs.save = p.save ?? true;
     S.mic.on = p.mic ?? true;
     S.sys.on = p.sys ?? true;
+    const savedDays = await Store.get(KEY_DAYS);
+    if (Array.isArray(savedDays)) {
+        cachedDays = savedDays.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, MAX_DAYS);
+        knownDays = new Set(cachedDays);
+    }
     if (!CAN_FOLDER) {   // the text lives in this browser: show the end of today's text again after a reload
         let t = (await Store.get(KEY_DAY + dayOf(Date.now()))) || '';
         if (t.length > MAX_VIEW) t = t.slice(t.indexOf('\n', t.length - MAX_VIEW) + 1);
@@ -200,45 +207,61 @@ function renderLog(scrollMode = 'keep') {
     }
 }
 
-async function refreshDays(interactive = false) {
-    if (!ui.day?.isConnected || refreshingDays) return;
-    refreshingDays = true;
-    const days = [];
-    try {
-        if (CAN_FOLDER) {
-            const dir = await Local.dir(FOLDER, interactive);
-            for await (const entry of dir.values()) {
-                const m = entry.kind === 'file' && entry.name.match(/^Transcript (\d{4}-\d{2}-\d{2})\.txt$/);
-                if (m) days.push(m[1]);
-            }
-        } else {
-            const db = await Store.getDb();
-            const keys = await new Promise((res, rej) => {
-                const req = db.transaction('kv_store', 'readonly').objectStore('kv_store').getAllKeys();
-                req.onsuccess = () => res(req.result || []);
-                req.onerror = () => rej(req.error);
-            });
-            for (const k of keys) {
-                const m = String(k).match(/^transcript_day_(\d{4}-\d{2}-\d{2})$/);
-                if (m) days.push(m[1]);
-            }
-        }
-    } catch (e) {
-        refreshingDays = false;
-        if (e?.message === 'NEEDS_PERMISSION' && !interactive) armGesture();
-        return;
-    }
-    refreshingDays = false;
-    days.sort((a, b) => b.localeCompare(a));
-    knownDays = new Set(days);
+function renderDaysSelect() {
     if (!ui.day?.isConnected) return;
-    const key = days.join(',');
+    const key = cachedDays.join(',');
     if (key !== lastDaysKey) {
         lastDaysKey = key;
         ui.day.innerHTML = '<option value="">Live (today)</option>' +
-            days.map(d => `<option value="${d}">${d}</option>`).join('');
+            cachedDays.map(d => `<option value="${d}">${d}</option>`).join('');
     }
     ui.day.value = reviewDay;
+}
+
+function rememberDay(day) {
+    if (knownDays.has(day)) return;
+    cachedDays = [day, ...cachedDays.filter(d => d !== day)].sort((a, b) => b.localeCompare(a)).slice(0, MAX_DAYS);
+    knownDays = new Set(cachedDays);
+    Store?.set(KEY_DAYS, cachedDays).catch(() => {});
+    renderDaysSelect();
+}
+
+async function refreshDays(interactive = false) {
+    if (refreshPromise) return refreshPromise;
+    refreshPromise = (async () => {
+        const days = [];
+        try {
+            if (CAN_FOLDER) {
+                const dir = await Local.dir(FOLDER, interactive);
+                for await (const entry of dir.values()) {
+                    const m = entry.kind === 'file' && entry.name.match(/^Transcript (\d{4}-\d{2}-\d{2})\.txt$/);
+                    if (m) days.push(m[1]);
+                }
+            } else {
+                const db = await Store.getDb();
+                const keys = await new Promise((res, rej) => {
+                    const req = db.transaction('kv_store', 'readonly').objectStore('kv_store').getAllKeys();
+                    req.onsuccess = () => res(req.result || []);
+                    req.onerror = () => rej(req.error);
+                });
+                for (const k of keys) {
+                    const m = String(k).match(/^transcript_day_(\d{4}-\d{2}-\d{2})$/);
+                    if (m) days.push(m[1]);
+                }
+            }
+            days.sort((a, b) => b.localeCompare(a));
+            cachedDays = days.slice(0, MAX_DAYS);
+            knownDays = new Set(cachedDays);
+            daysLoaded = true;
+            Store?.set(KEY_DAYS, cachedDays).catch(() => {});
+            renderDaysSelect();
+        } catch (e) {
+            if (e?.message === 'NEEDS_PERMISSION' && !interactive) armGesture();
+        } finally {
+            refreshPromise = null;
+        }
+    })();
+    return refreshPromise;
 }
 
 async function openDay(day) {
@@ -246,6 +269,13 @@ async function openDay(day) {
     if (!day) {
         reviewText = '';
         renderLog('bottom');
+        paint();
+        return;
+    }
+    if (dayCache.has(day)) {
+        const extra = pending.filter(p => p.day === day).map(p => p.text).join('');
+        reviewText = (dayCache.get(day) + extra).replace(/\r\n/g, '\n');
+        renderLog('top');
         paint();
         return;
     }
@@ -265,6 +295,7 @@ async function openDay(day) {
             text = (await Store.get(KEY_DAY + day)) || '';
         }
         if (reviewDay !== day) return;
+        dayCache.set(day, text);
         const extra = pending.filter(p => p.day === day).map(p => p.text).join('');
         reviewText = (text + extra).replace(/\r\n/g, '\n');
         renderLog('top');
@@ -341,12 +372,10 @@ async function flush(interactive = false) {   // append everything pending to to
     clearTimeout(flushTo); flushTo = null;
     if (flushing || !pending.length || !prefs.save) return;
     flushing = true;
-    let needList = false;
     try {
         const dir = CAN_FOLDER ? await Local.dir(FOLDER, interactive) : null;   // null = no folder access here: this browser's storage takes the lines
         while (pending.length) {
             const day = pending[0].day;
-            if (!knownDays.has(day)) needList = true;
             let text = '', n = 0;
             while (n < pending.length && pending[n].day === day) text += pending[n++].text;
             if (dir) {
@@ -356,13 +385,14 @@ async function flush(interactive = false) {   // append everything pending to to
                 await w.write({ type: 'write', position: size, data: text });
                 await w.close();                      // close() is what commits the data to disk
             } else await Store.set(KEY_DAY + day, ((await Store.get(KEY_DAY + day)) || '') + text);
+            dayCache.delete(day);
+            rememberDay(day);
             pending.splice(0, n);
         }
         disk = CAN_FOLDER ? 'ok' : 'browser';
         lastFlush = Date.now();
     } catch (e) { diskFail(e); }
     flushing = false;
-    if (needList) refreshDays(false);
     paint();
 }
 function diskFail(e) {
@@ -373,8 +403,8 @@ function diskFail(e) {
 }
 async function checkDisk(gesture) {
     if (!prefs.save) return;
-    if (!CAN_FOLDER) { disk = 'browser'; flush(); refreshDays(false); return paint(); }
-    try { await Local.dir(FOLDER, gesture); disk = 'ok'; flush(); refreshDays(false); } catch (e) { diskFail(e); }
+    if (!CAN_FOLDER) { disk = 'browser'; flush(); if (!daysLoaded) refreshDays(false); return paint(); }
+    try { await Local.dir(FOLDER, gesture); disk = 'ok'; flush(); if (!daysLoaded) refreshDays(false); } catch (e) { diskFail(e); }
     paint();
 }
 // A browser only asks for folder access (or a share) after a click. After a restart the next click anywhere does it.
@@ -655,6 +685,7 @@ export async function render(root, App) {
         srcBtns: all('[data-src]'), engBtns: all('[data-eng]'), saveBtns: all('[data-save]')
     });
     lastDaysKey = null;
+    renderDaysSelect();
     renderLog(reviewDay ? 'top' : 'bottom');
     ui.dl.hidden = CAN_FOLDER;   // with a working directory the file is already on disk
     ui.dl.onclick = download;
@@ -667,7 +698,7 @@ export async function render(root, App) {
     $('#lt-clear').onclick = clearView;
     ui.dot.onclick = () => toast(statusText(), level() === 'bad');   // tap the dot for the details (works on mobile too)
     ui.lang.onchange = () => setLang(ui.lang.value);
-    ui.day.onpointerdown = () => { if (CAN_FOLDER && lastDaysKey === null) refreshDays(true); };
+    ui.day.onpointerdown = () => { if (CAN_FOLDER && !daysLoaded) refreshDays(true); };
     ui.day.onchange = () => openDay(ui.day.value);
     ui.toggle.onclick = () => running ? stop() : start(true);
 
@@ -719,7 +750,7 @@ export async function render(root, App) {
     ui.rangeAll.onclick = () => setSteps(0, STEPS);
 
     paint(); paintLive();
-    refreshDays(false);
+    if (!daysLoaded) refreshDays(false);
 }
 
 // Called once by app.js when the app opens (config.js → background): this is what makes it record all day.
@@ -734,6 +765,7 @@ export async function boot(App) {
     document.addEventListener('freeze', () => flush());
     window.addEventListener('pagehide', () => flush());
     window.addEventListener('app:folder-changed', async () => {   // fired by Settings after you pick the working directory
+        daysLoaded = false; dayCache.clear(); cachedDays = []; knownDays.clear();
         await checkDisk(true);
         refreshDays(false);
         if (!running && !busy && !stoppedByUser) start(false);   // the folder was the missing piece: begin now

@@ -132,7 +132,6 @@ function paintSlider() {
     ui.thStart.setAttribute('aria-valuenow', startStep);
     ui.thEnd.setAttribute('aria-valuenow', endStep);
     ui.rangeLbl.textContent = `${fmtStep(startStep)} – ${fmtStep(endStep)}`;
-    ui.rangeAll.disabled = isFullDay();
 }
 
 function paint() {
@@ -635,6 +634,15 @@ async function setSave(on) {
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────
+const SCALE_HTML = Array.from({ length: 25 }, (_, h) => {
+    const major = h % 6 === 0;
+    const x = (h / 24) * 100;
+    return `<div style="position:absolute;left:${x}%;top:15px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none">` +
+        `<span style="width:1px;height:${major ? 6 : 4}px;background:${major ? 'var(--teal-700)' : 'var(--border)'}"></span>` +
+        `<span style="font-size:9.5px;line-height:1.1;font-variant-numeric:tabular-nums;color:${major ? 'var(--teal-900)' : 'var(--text-muted)'};font-weight:${major ? 700 : 500}">${h}</span>` +
+        `</div>`;
+}).join('');
+
 const TEMPLATE = `
 <div class="editor-panel fill">
   <div class="banner">
@@ -655,17 +663,17 @@ const TEMPLATE = `
       <select class="input" id="lt-day" title="Load a saved day's transcript to review (read-only)" style="width:auto;height:30px;font-size:.75rem;padding:0 6px"><option value="">Live (today)</option></select>
     </div>
     <div class="toolbar-sep"></div>
-    <div class="toolbar-group" style="flex:1;min-width:220px;gap:10px">
+    <div class="toolbar-group" style="flex:1;min-width:260px;gap:10px">
       <span class="toolbar-label">Hours</span>
       <span id="lt-range-lbl" style="font-size:.75rem;font-weight:600;color:var(--teal-900);font-variant-numeric:tabular-nums;min-width:88px">00:00 – 24:00</span>
-      <div id="lt-slider" style="position:relative;flex:1;min-width:120px;height:24px;display:flex;align-items:center;cursor:pointer;touch-action:none;user-select:none">
-        <div style="position:relative;width:100%;height:6px;background:var(--surface-in);border:1px solid var(--border);border-radius:3px">
+      <div id="lt-slider" title="Drag handles to filter by 15-minute intervals" style="position:relative;flex:1;min-width:200px;height:34px;margin:0 8px;cursor:pointer;touch-action:none;user-select:none">
+        <div style="position:absolute;left:0;right:0;top:7px;height:6px;background:var(--surface-in);border:1px solid var(--border);border-radius:3px">
           <div id="lt-slider-fill" style="position:absolute;top:-1px;bottom:-1px;background:var(--teal-700);border-radius:3px"></div>
         </div>
-        <div id="lt-th-start" role="slider" tabindex="0" aria-label="Start time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="0" style="position:absolute;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
-        <div id="lt-th-end" role="slider" tabindex="0" aria-label="End time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="96" style="position:absolute;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
+        ${SCALE_HTML}
+        <div id="lt-th-start" role="slider" tabindex="0" aria-label="Start time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="0" style="position:absolute;top:10px;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
+        <div id="lt-th-end" role="slider" tabindex="0" aria-label="End time" aria-valuemin="0" aria-valuemax="96" aria-valuenow="96" style="position:absolute;top:10px;width:16px;height:16px;transform:translate(-50%,-50%);background:var(--surface-card);border:2px solid var(--teal-900);border-radius:50%;box-shadow:var(--shadow);cursor:grab"></div>
       </div>
-      <button class="btn btn-outline btn-sm" id="lt-range-all" style="height:28px">All</button>
     </div>
   </div>
   <textarea class="editor-textarea" id="lt-log" spellcheck="false" placeholder="The transcript appears here. It starts by itself and is saved to the “Audio Notes” folder inside your working directory. You can select, edit and copy the text."></textarea>
@@ -680,7 +688,7 @@ export async function render(root, App) {
     Object.assign(ui, {
         root, ta: $('#lt-log'), toggle: $('#lt-toggle'), dl: $('#lt-dl'), dot: $('#lt-dot'), dotc: $('#lt-dotc'), lang: $('#lt-lang'), day: $('#lt-day'),
         slider: $('#lt-slider'), sliderFill: $('#lt-slider-fill'), thStart: $('#lt-th-start'), thEnd: $('#lt-th-end'),
-        rangeLbl: $('#lt-range-lbl'), rangeAll: $('#lt-range-all'),
+        rangeLbl: $('#lt-range-lbl'),
         liveMic: $('#lt-live-mic'), liveSys: $('#lt-live-sys'),
         srcBtns: all('[data-src]'), engBtns: all('[data-eng]'), saveBtns: all('[data-save]')
     });
@@ -747,7 +755,6 @@ export async function render(root, App) {
         if (e.key === 'ArrowLeft') { e.preventDefault(); setSteps(startStep, Math.max(endStep - 1, startStep + 1)); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); setSteps(startStep, endStep + 1); }
     };
-    ui.rangeAll.onclick = () => setSteps(0, STEPS);
 
     paint(); paintLive();
     if (!daysLoaded) refreshDays(false);

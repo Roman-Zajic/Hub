@@ -12,6 +12,7 @@ export const meta = { title: 'Live Transcript' };
      <mic> = the microphone, allowed once. Both streams are kept for the whole session (no repeated prompts).
    - Stop releases the microphone and system audio. Press Start (or reload) to begin again.
    - The text box is yours: select, edit, delete and copy freely. Edits change the on-screen copy only; the file on disk is append-only.
+   - Use the date dropdown to load any saved YYYY-MM-DD transcript for read-only review; live recording continues in the background.
    - Working directory: chosen once in Settings. The folder name for transcripts is FOLDER below.
      Browsers that cannot write to a folder (Chrome on Android, Firefox, Safari) keep the transcript in this browser instead;
      the Download button then saves today's text as a .txt file.
@@ -52,7 +53,9 @@ const prefs = { lang: 'en-US', local: true, save: true };
 const ui = {};
 let Store = null, Local = null, loaded = null, booted = false;
 let running = false, busy = false, stoppedByUser = false, armed = false, watchIv = null;
-let view = '';                                   // what the text box shows (the tail of today); the full record is on disk
+let view = '';                                   // what the text box shows in Live mode (the tail of today); the full record is on disk
+let reviewDay = '', reviewText = '';             // read-only day selected from the date dropdown ('' = Live)
+let knownDays = new Set();
 let pending = [], flushTo = null, flushing = false, disk = CAN_FOLDER ? 'ok' : 'browser', lastFlush = 0;   // lines waiting for the disk: {day, text}
 let unlock = null, wake = null, lockWanted = false, phoneNote = false;
 let recentSys = [];                              // last <sys> lines, used to drop the mic's echo of the speakers
@@ -130,6 +133,7 @@ function paint() {
     });
     ui.saveBtns.forEach(b => b.classList.toggle('on', prefs.save));
     ui.lang.value = prefs.lang;
+    if (ui.day) ui.day.value = reviewDay;
 }
 function paintLive() {
     if (!ui.root?.isConnected) return;
@@ -137,10 +141,73 @@ function paintLive() {
     ui.liveSys.textContent = S.sys.interim ? '<sys> ' + S.sys.interim : '';
 }
 
+// ── Saved day selector (read-only review) ─────────────────────────────────
+async function refreshDays(interactive = false) {
+    if (!ui.day?.isConnected) return;
+    const days = [];
+    try {
+        if (CAN_FOLDER) {
+            const dir = await Local.dir(FOLDER, interactive);
+            for await (const entry of dir.values()) {
+                const m = entry.kind === 'file' && entry.name.match(/^Transcript (\d{4}-\d{2}-\d{2})\.txt$/);
+                if (m) days.push(m[1]);
+            }
+        } else {
+            const db = await Store.getDb();
+            const keys = await new Promise((res, rej) => {
+                const req = db.transaction('kv_store', 'readonly').objectStore('kv_store').getAllKeys();
+                req.onsuccess = () => res(req.result || []);
+                req.onerror = () => rej(req.error);
+            });
+            for (const k of keys) {
+                const m = String(k).match(/^transcript_day_(\d{4}-\d{2}-\d{2})$/);
+                if (m) days.push(m[1]);
+            }
+        }
+    } catch { return; }
+    days.sort((a, b) => b.localeCompare(a));
+    knownDays = new Set(days);
+    if (!ui.day?.isConnected) return;
+    ui.day.innerHTML = '<option value="">Live (today)</option>' +
+        days.map(d => `<option value="${d}"${d === reviewDay ? ' selected' : ''}>${d}</option>`).join('');
+}
+
+async function openDay(day) {
+    reviewDay = day;
+    if (!day) {
+        reviewText = '';
+        if (ui.ta?.isConnected) { ui.ta.value = view; ui.ta.scrollTop = ui.ta.scrollHeight; }
+        paint();
+        return;
+    }
+    try {
+        let text = '';
+        if (CAN_FOLDER) {
+            const dir = await Local.dir(FOLDER, true);
+            const fh = await dir.getFileHandle(`Transcript ${day}.txt`);
+            text = await (await fh.getFile()).text();
+        } else {
+            text = (await Store.get(KEY_DAY + day)) || '';
+        }
+        if (reviewDay !== day) return;
+        reviewText = text;
+        if (ui.ta?.isConnected) {
+            ui.ta.value = text || `(No transcript entries for ${day})`;
+            ui.ta.scrollTop = 0;
+        }
+    } catch (e) {
+        toast(`Could not load transcript for ${day}: ${e.message}`, true);
+        reviewDay = '';
+        reviewText = '';
+        if (ui.ta?.isConnected) { ui.ta.value = view; ui.ta.scrollTop = ui.ta.scrollHeight; }
+    }
+    paint();
+}
+
 // ── Log: text box (tail only) + disk (everything) ─────────────────────────
 function addView(line) {
     view += line;
-    const ta = ui.ta, shown = ta?.isConnected, editing = shown && document.activeElement === ta;
+    const ta = ui.ta, shown = !reviewDay && ta?.isConnected, editing = shown && document.activeElement === ta;
     if (view.length > MAX_VIEW && !editing) {   // all-day sessions: keep the box small (the file has it all); never trim while you are in the box
         view = view.slice(-Math.floor(MAX_VIEW * 0.75));
         view = view.slice(view.indexOf('\n') + 1);
@@ -157,7 +224,7 @@ function addView(line) {
     }
 }
 function clearView() {   // clears the text box only; the file on disk is untouched
-    view = '';
+    if (reviewDay) reviewText = ''; else view = '';
     if (ui.ta?.isConnected) { ui.ta.value = ''; ui.ta.focus(); }
 }
 function emit(t, tag, text) {
@@ -192,10 +259,12 @@ async function flush(interactive = false) {   // append everything pending to to
     clearTimeout(flushTo); flushTo = null;
     if (flushing || !pending.length || !prefs.save) return;
     flushing = true;
+    let needList = false;
     try {
         const dir = CAN_FOLDER ? await Local.dir(FOLDER, interactive) : null;   // null = no folder access here: this browser's storage takes the lines
         while (pending.length) {
             const day = pending[0].day;
+            if (!knownDays.has(day)) needList = true;
             let text = '', n = 0;
             while (n < pending.length && pending[n].day === day) text += pending[n++].text;
             if (dir) {
@@ -211,6 +280,7 @@ async function flush(interactive = false) {   // append everything pending to to
         lastFlush = Date.now();
     } catch (e) { diskFail(e); }
     flushing = false;
+    if (needList) refreshDays(false);
     paint();
 }
 function diskFail(e) {
@@ -221,8 +291,8 @@ function diskFail(e) {
 }
 async function checkDisk(gesture) {
     if (!prefs.save) return;
-    if (!CAN_FOLDER) { disk = 'browser'; flush(); return paint(); }
-    try { await Local.dir(FOLDER, gesture); disk = 'ok'; flush(); } catch (e) { diskFail(e); }
+    if (!CAN_FOLDER) { disk = 'browser'; flush(); refreshDays(false); return paint(); }
+    try { await Local.dir(FOLDER, gesture); disk = 'ok'; flush(); refreshDays(false); } catch (e) { diskFail(e); }
     paint();
 }
 // A browser only asks for folder access (or a share) after a click. After a restart the next click anywhere does it.
@@ -462,6 +532,7 @@ const TEMPLATE = `
       <select class="input" id="lt-lang" title="Language" style="width:auto;height:30px;font-size:.75rem;padding:0 6px">${LANGS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
       <div class="seg"><button data-eng="1" title="On-device: your audio never leaves this computer">Private</button><button data-eng="0" title="The browser's online speech service: usually more accurate, but audio is sent to Google / Microsoft">Cloud</button></div>
       <div class="seg"><button data-save title="Write the transcript to a .txt file in the Audio Notes folder">Save to file</button></div>
+      <select class="input" id="lt-day" title="Load a saved day's transcript to review (read-only)" style="width:auto;height:30px;font-size:.75rem;padding:0 6px"><option value="">Live (today)</option></select>
       <button class="btn btn-outline btn-sm" id="lt-clear" style="height:30px" title="Clear the text box (the saved file is not touched)">Clear</button>
       <button class="btn btn-outline btn-sm" id="lt-dl" style="height:30px" title="Save today's transcript as a .txt file" hidden>Download</button>
     </div>
@@ -477,12 +548,12 @@ export async function render(root, App) {
     root.innerHTML = TEMPLATE;
     const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     Object.assign(ui, {
-        root, ta: $('#lt-log'), toggle: $('#lt-toggle'), dl: $('#lt-dl'), dot: $('#lt-dot'), dotc: $('#lt-dotc'), lang: $('#lt-lang'),
+        root, ta: $('#lt-log'), toggle: $('#lt-toggle'), dl: $('#lt-dl'), dot: $('#lt-dot'), dotc: $('#lt-dotc'), lang: $('#lt-lang'), day: $('#lt-day'),
         liveMic: $('#lt-live-mic'), liveSys: $('#lt-live-sys'),
         srcBtns: all('[data-src]'), engBtns: all('[data-eng]'), saveBtns: all('[data-save]')
     });
-    ui.ta.value = view;
-    ui.ta.scrollTop = ui.ta.scrollHeight;
+    ui.ta.value = reviewDay ? reviewText : view;
+    ui.ta.scrollTop = reviewDay ? 0 : ui.ta.scrollHeight;
     ui.dl.hidden = CAN_FOLDER;   // with a working directory the file is already on disk
     ui.dl.onclick = download;
     if (!CAN_FOLDER) ui.saveBtns.forEach(b => { b.textContent = 'Keep text'; b.title = 'Keep the transcript in this browser (Download saves it as a .txt file)'; });
@@ -490,12 +561,14 @@ export async function render(root, App) {
     ui.srcBtns.forEach(b => b.onclick = () => toggleSrc(S[b.dataset.src]));
     ui.engBtns.forEach(b => b.onclick = () => setEngine(b.dataset.eng === '1'));
     ui.saveBtns.forEach(b => b.onclick = () => setSave(!prefs.save));
-    ui.ta.oninput = () => { view = ui.ta.value; };   // your edits are kept when you leave and come back
+    ui.ta.oninput = () => { if (reviewDay) reviewText = ui.ta.value; else view = ui.ta.value; };   // your edits stay on-screen only; disk files are never modified
     $('#lt-clear').onclick = clearView;
     ui.dot.onclick = () => toast(statusText(), level() === 'bad');   // tap the dot for the details (works on mobile too)
     ui.lang.onchange = () => setLang(ui.lang.value);
+    ui.day.onchange = () => openDay(ui.day.value);
     ui.toggle.onclick = () => running ? stop() : start(true);
     paint(); paintLive();
+    refreshDays(false);
 }
 
 // Called once by app.js when the app opens (config.js → background): this is what makes it record all day.
@@ -511,6 +584,7 @@ export async function boot(App) {
     window.addEventListener('pagehide', () => flush());
     window.addEventListener('app:folder-changed', async () => {   // fired by Settings after you pick the working directory
         await checkDisk(true);
+        refreshDays(false);
         if (!running && !busy && !stoppedByUser) start(false);   // the folder was the missing piece: begin now
     });
     // Recording starts by itself only where its output has a home: a working directory on this device (or when saving is off)

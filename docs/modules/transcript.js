@@ -28,7 +28,7 @@ export const meta = { title: 'Live Transcript' };
    ───────────────────────────────────────────────────────────────────────── */
 
 const KEY_PREFS = 'transcript_prefs', KEY_DAY = 'transcript_day_', KEY_DAYS = 'transcript_days', FOLDER = 'Audio Notes';
-const MAX_VIEW = 60000, MAX_DAYS = 10, PROBE_DAYS = 30, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
+const MAX_VIEW = 60000, MAX_DAYS = 30, PROBE_DAYS = 30, FLUSH_MS = 10000, GAP_MS = 3000;   // disk: one write every 10 s
 const LANGS = [['en-US', 'English (US)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch']];   // one language for both sources
 const STEPS = 96;   // 24 hours in 15-minute increments
 

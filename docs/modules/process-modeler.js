@@ -87,6 +87,7 @@ export async function render(root, App) {
                 </div>
                 <div class="toolbar-sep"></div>
                 <div class="toolbar-group">
+                    <button class="btn btn-outline btn-sm" id="pm-select" title="Select multiple shapes by dragging a box (or Shift+drag / Ctrl+click)">Select</button>
                     <button class="btn btn-outline btn-sm" id="pm-connect" title="Connect two shapes (or drag from a shape's edge port)">Connect</button>
                     <div class="seg" role="group" aria-label="Arrow style">
                         <button type="button" data-astyle="solid" class="on">Solid</button><button type="button" data-astyle="dashed">Dashed</button><button type="button" data-astyle="dotted">Dotted</button>
@@ -145,7 +146,7 @@ export async function render(root, App) {
         wrap: $('#pm-wrap'), svg: $('#pm-svg'), gridPat: $('#pm-grid'), vp: $('#pm-viewport'),
         itemsG: $('#pm-items'), overlayG: $('#pm-overlay'),
         titleView: $('#pm-title-view'), titleIn: $('#pm-title-input'), files: $('#pm-files'),
-        allow: $('#pm-allow'), status: $('#pm-status'), connect: $('#pm-connect'),
+        allow: $('#pm-allow'), status: $('#pm-status'), select: $('#pm-select'), connect: $('#pm-connect'),
         editTextBtn: $('#pm-edit-text'), front: $('#pm-front'), back: $('#pm-back'),
         undo: $('#pm-undo'), redo: $('#pm-redo'), del: $('#pm-del'), fileIn: $('#pm-file-in')
     };
@@ -155,28 +156,35 @@ export async function render(root, App) {
     function normalizeDoc(d) {
         d.shapes = (d.shapes || []).map((s, i) => ({
             ...s,
-            x: snap(s.x), y: snap(s.y),
-            w: Math.max(40, snap20(s.w)), h: Math.max(40, snap20(s.h)),
+            id: String(s.id ?? uid('s')),
+            x: snap(Number(s.x) || 0), y: snap(Number(s.y) || 0),
+            w: Math.max(40, snap20(Number(s.w) || 120)), h: Math.max(40, snap20(Number(s.h) || 60)),
             textDir: s.textDir || 'h', z: s.z ?? i + 1
         }));
         const base = d.shapes.length + 1;
         d.arrows = (d.arrows || []).map((a, i) => ({
             ...a,
-            points: (a.points || []).map(p => ({ x: snap(p.x), y: snap(p.y) })),
+            id: String(a.id ?? uid('a')),
+            from: String(a.from ?? ''), to: String(a.to ?? ''),
+            fromSide: SIDES.includes(a.fromSide) ? a.fromSide : '',
+            toSide: SIDES.includes(a.toSide) ? a.toSide : '',
+            points: (a.points || []).map(p => ({ x: snap(Number(p.x) || 0), y: snap(Number(p.y) || 0) })),
             textDir: a.textDir || 'h', z: a.z ?? base + i
         }));
         return d;
     }
     doc = normalizeDoc(doc);
 
-    let selected = null;       // { type: 'shape'|'arrow', id }
+    let selected = null;       // { type: 'shapes', ids: Set<string> } | { type: 'arrow', id: string } | null
     let hoveredId = null;
     let activeColor = 'teal';
     let arrowStyle = 'solid';
+    let selectMode = false;
     let connectMode = false;
     let connectFrom = null;
     let drag = null;
     let pan = { x: 0, y: 0, zoom: 1 };
+    let clipboard = null;
     const undoStack = [], redoStack = [];
 
     const snapState = () => JSON.stringify({ shapes: doc.shapes, arrows: doc.arrows });
@@ -229,7 +237,7 @@ export async function render(root, App) {
         el.status.textContent = 'Saving…';
         saveTimer = setTimeout(() => saveNow(false), 450);
     }
-    flushWork = async () => { if (saveTimer) await saveNow(false); };
+    const flushSave = async () => { if (saveTimer) await saveNow(false); };
 
     async function refreshFileList(interactive = false) {
         try {
@@ -251,10 +259,17 @@ export async function render(root, App) {
         }
     }
 
-    // ── Geometry & orthogonal routing ────────────────────────────────────
+    // ── Geometry & selection helpers ─────────────────────────────────────
     const shapeById = id => doc.shapes.find(s => s.id === id);
     const arrowById = id => doc.arrows.find(a => a.id === id);
-    const selectedItem = () => !selected ? null : (selected.type === 'shape' ? shapeById(selected.id) : arrowById(selected.id));
+    const selShapeIds = () => selected?.type === 'shapes' ? selected.ids : null;
+    const isShapeSel = id => selected?.type === 'shapes' && selected.ids.has(id);
+    const singleShapeId = () => selected?.type === 'shapes' && selected.ids.size === 1 ? [...selected.ids][0] : null;
+    const selectedItemsList = () => {
+        if (!selected) return [];
+        if (selected.type === 'arrow') { const a = arrowById(selected.id); return a ? [a] : []; }
+        return [...selected.ids].map(shapeById).filter(Boolean);
+    };
     const paraSkew = s => (s.w >= 80 ? 20 : 0);
 
     function anchorSide(s, tx, ty) {
@@ -263,7 +278,6 @@ export async function render(root, App) {
         return dy >= 0 ? 'B' : 'T';
     }
 
-    // Exact boundary point on any shape's T/R/B/L midpoint (always sits cleanly on the 10px grid)
     function cardinalAnchor(s, side) {
         const hw = s.w / 2, hh = s.h / 2;
         if (s.type === 'para') {
@@ -287,7 +301,6 @@ export async function render(root, App) {
         return best;
     }
 
-    // Orthogonal routing between two shapes, or from a shape port to a free cursor point during drag
     function buildOrthoPoints(s1, side1, p1, s2, side2, p2, userPts, oppOffset) {
         const raw = [{ x: p1.x, y: p1.y, userIdx: -1, insertAt: 0 }];
         const pushElbow = (ax, ay, bx, by, hFirst, insertAt) => {
@@ -303,7 +316,6 @@ export async function render(root, App) {
             const e2 = { x: p2.x + ex2 * GAP, y: p2.y + ey2 * GAP };
 
             if (oppOffset) {
-                // Keep p1/p2 on the exact shape edges; route parallel in the middle
                 if (horiz1) {
                     const baseY = snap((p1.y + p2.y) / 2);
                     const my = Math.abs(p1.y - p2.y) < 40 ? Math.min(s1.y - s1.h / 2, (s2 ? s2.y - s2.h / 2 : p2.y)) - 20 : baseY + oppOffset;
@@ -496,19 +508,28 @@ export async function render(root, App) {
 
     function renderOverlay() {
         let ov = '';
-        const selShape = selected?.type === 'shape' ? shapeById(selected.id) : null;
-        if (selShape && drag?.mode !== 'connect') {
-            const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
-            const w = selShape.w + 8, h = selShape.h + 8;
-            ov += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
-            [
-                ['tl', x,     y,     'nwse-resize'],
-                ['tr', x + w, y,     'nesw-resize'],
-                ['bl', x,     y + h, 'nesw-resize'],
-                ['br', x + w, y + h, 'nwse-resize']
-            ].forEach(([c, hx, hy, cur]) => {
-                ov += `<rect data-resize="${c}" x="${hx - 6}" y="${hy - 6}" width="12" height="12" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:${cur}"/>`;
-            });
+        const singleId = singleShapeId();
+        const selShape = singleId ? shapeById(singleId) : null;
+        if (selected?.type === 'shapes' && drag?.mode !== 'connect') {
+            for (const id of selected.ids) {
+                const s = shapeById(id);
+                if (!s) continue;
+                const x = s.x - s.w / 2 - 4, y = s.y - s.h / 2 - 4;
+                const w = s.w + 8, h = s.h + 8;
+                ov += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
+            }
+            if (selShape) {
+                const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
+                const w = selShape.w + 8, h = selShape.h + 8;
+                [
+                    ['tl', x,     y,     'nwse-resize'],
+                    ['tr', x + w, y,     'nesw-resize'],
+                    ['bl', x,     y + h, 'nesw-resize'],
+                    ['br', x + w, y + h, 'nwse-resize']
+                ].forEach(([c, hx, hy, cur]) => {
+                    ov += `<rect data-resize="${c}" x="${hx - 6}" y="${hy - 6}" width="12" height="12" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:${cur}"/>`;
+                });
+            }
         }
         const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
         if (selArrow) {
@@ -525,6 +546,12 @@ export async function render(root, App) {
                     ov += `<circle class="pm-pt" data-pt="${idx}" cx="${p.x}" cy="${p.y}" r="5.5" fill="#008282" stroke="#FFFFFF" stroke-width="1.8" title="Drag to move · Double-click or right-click to remove"/>`;
                 });
             }
+        }
+
+        if (drag?.mode === 'box') {
+            const bx = Math.min(drag.x1, drag.x2), by = Math.min(drag.y1, drag.y2);
+            const bw = Math.abs(drag.x2 - drag.x1), bh = Math.abs(drag.y2 - drag.y1);
+            ov += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="rgba(0,130,130,0.08)" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
         }
 
         if (drag?.mode === 'connect') {
@@ -553,7 +580,7 @@ export async function render(root, App) {
         if (drag?.mode === 'connect') {
             addPortShape(shapeById(drag.from), drag.fromSide);
             if (drag.targetId) addPortShape(shapeById(drag.targetId), drag.toSide);
-        } else {
+        } else if (drag?.mode !== 'box') {
             addPortShape(selShape, null);
             if (hoveredId) addPortShape(shapeById(hoveredId), null);
             if (connectFrom) addPortShape(shapeById(connectFrom), null);
@@ -579,19 +606,24 @@ export async function render(root, App) {
         const title = (doc.name || '').trim();
         el.titleView.textContent = title || 'Untitled Process';
         el.titleView.classList.toggle('placeholder', !title);
-        const item = selectedItem();
-        el.del.disabled = !item;
-        el.editTextBtn.disabled = !item;
-        el.front.disabled = !item;
-        el.back.disabled = !item;
+        const items = selectedItemsList();
+        const hasSel = items.length > 0;
+        const singleShape = singleShapeId() ? shapeById(singleShapeId()) : null;
+        const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
+
+        el.del.disabled = !hasSel;
+        el.editTextBtn.disabled = !(singleShape || selArrow);
+        el.front.disabled = !hasSel;
+        el.back.disabled = !hasSel;
+        el.select.classList.toggle('btn-primary', selectMode);
+        el.select.classList.toggle('btn-outline', !selectMode);
         el.connect.classList.toggle('btn-primary', connectMode);
         el.connect.classList.toggle('btn-outline', !connectMode);
+        el.svg.style.cursor = selectMode ? 'crosshair' : '';
 
-        const selShape = selected?.type === 'shape' ? item : null;
-        const selArrow = selected?.type === 'arrow' ? item : null;
-        const curCol = selShape ? selShape.color : activeColor;
+        const curCol = selected?.type === 'shapes' && items[0] ? items[0].color : activeColor;
         const curStyle = selArrow ? selArrow.style : arrowStyle;
-        const curDir = item?.textDir || 'h';
+        const curDir = items[0]?.textDir || 'h';
         root.querySelectorAll('[data-color]').forEach(b => b.classList.toggle('on', b.dataset.color === curCol));
         root.querySelectorAll('[data-astyle]').forEach(b => b.classList.toggle('on', b.dataset.astyle === curStyle));
         root.querySelectorAll('[data-tdir]').forEach(b => b.classList.toggle('on', b.dataset.tdir === curDir));
@@ -660,19 +692,24 @@ export async function render(root, App) {
         if (e.button !== 0) return;
         e.preventDefault();
         const pt = toWorld(e);
-        const ptEl = e.target.closest('[data-pt]');
-        const segEl = e.target.closest('[data-seg]');
+        const ptIdx = e.target.closest('[data-pt]')?.dataset.pt;
+        const segIdxStr = e.target.closest('[data-seg]')?.dataset.seg;
         const portEl = e.target.closest('[data-port]');
-        const resEl = e.target.closest('[data-resize]');
-        const shEl = e.target.closest('[data-shape]');
-        const arEl = e.target.closest('[data-arrow]');
+        const portId = portEl?.dataset.port, portSide = portEl?.dataset.side;
+        const resCorner = e.target.closest('[data-resize]')?.dataset.resize;
+        const shId = e.target.closest('[data-shape]')?.dataset.shape;
+        const arId = e.target.closest('[data-arrow]')?.dataset.arrow;
 
-        if (ptEl && selected?.type === 'arrow') {
-            drag = { mode: 'arrowPt', id: selected.id, idx: parseInt(ptEl.dataset.pt, 10), moved: false };
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+            document.activeElement.blur();
+        }
+
+        if (ptIdx != null && selected?.type === 'arrow') {
+            drag = { mode: 'arrowPt', id: selected.id, idx: parseInt(ptIdx, 10), moved: false };
             return;
         }
-        if (segEl && selected?.type === 'arrow') {
-            const segIdx = parseInt(segEl.dataset.seg, 10);
+        if (segIdxStr != null && selected?.type === 'arrow') {
+            const segIdx = parseInt(segIdxStr, 10);
             const a = arrowById(selected.id);
             const route = a && arrowRoute(a);
             if (!route) return;
@@ -680,50 +717,74 @@ export async function render(root, App) {
             drag = { mode: 'arrowSeg', id: selected.id, segIdx, horiz: pA.y === pB.y, pA, pB, startX: pt.x, startY: pt.y, moved: false };
             return;
         }
-        if (portEl) {
-            const s = shapeById(portEl.dataset.port);
+        if (portId) {
+            const s = shapeById(portId);
             if (!s) return;
-            const fromSide = portEl.dataset.side || anchorSide(s, pt.x, pt.y);
+            const fromSide = portSide || anchorSide(s, pt.x, pt.y);
             const p1 = cardinalAnchor(s, fromSide);
             drag = { mode: 'connect', from: s.id, fromSide, x1: p1.x, y1: p1.y, x2: p1.x, y2: p1.y, targetId: null, toSide: null };
             renderOverlay(); return;
         }
-        if (resEl && selected?.type === 'shape') {
-            const s = shapeById(selected.id);
+        if (resCorner && singleShapeId()) {
+            const s = shapeById(singleShapeId());
             if (!s) return;
-            const corner = resEl.dataset.resize;
             const origLeft = s.x - s.w / 2, origRight = s.x + s.w / 2;
             const origTop = s.y - s.h / 2, origBottom = s.y + s.h / 2;
             drag = {
-                mode: 'resize', id: s.id, corner, moved: false,
-                fixedX: (corner === 'tl' || corner === 'bl') ? origRight : origLeft,
-                fixedY: (corner === 'tl' || corner === 'tr') ? origBottom : origTop
+                mode: 'resize', id: s.id, corner: resCorner, moved: false,
+                fixedX: (resCorner === 'tl' || resCorner === 'bl') ? origRight : origLeft,
+                fixedY: (resCorner === 'tl' || resCorner === 'tr') ? origBottom : origTop
             };
             return;
         }
-        if (shEl) {
-            const id = shEl.dataset.shape;
+        if (shId) {
             if (connectMode) {
-                if (!connectFrom) { connectFrom = id; selected = { type: 'shape', id }; renderOverlay(); }
-                else if (connectFrom !== id) { addArrow(connectFrom, id); connectFrom = null; connectMode = false; draw(); }
+                if (!connectFrom) { connectFrom = shId; selected = { type: 'shapes', ids: new Set([shId]) }; renderOverlay(); }
+                else if (connectFrom !== shId) { addArrow(connectFrom, shId); connectFrom = null; connectMode = false; draw(); }
                 return;
             }
-            const s = shapeById(id);
             const wasArrow = selected?.type === 'arrow';
-            selected = { type: 'shape', id };
-            drag = { mode: 'move', id, startX: pt.x, startY: pt.y, origX: s.x, origY: s.y, moved: false };
+            if (e.ctrlKey || e.metaKey) {
+                const ids = new Set(selShapeIds() || []);
+                if (ids.has(shId)) ids.delete(shId); else ids.add(shId);
+                selected = ids.size ? { type: 'shapes', ids } : null;
+                if (wasArrow) renderItems();
+                renderOverlay();
+                return;
+            }
+            if (!isShapeSel(shId)) selected = { type: 'shapes', ids: new Set([shId]) };
+            const origShapes = new Map();
+            for (const id of selected.ids) {
+                const sh = shapeById(id);
+                if (sh) origShapes.set(id, { x: sh.x, y: sh.y });
+            }
+            const origArrowPts = new Map();
+            for (const a of doc.arrows) {
+                if (a.points?.length && selected.ids.has(a.from) && selected.ids.has(a.to)) {
+                    origArrowPts.set(a.id, a.points.map(p => ({ x: p.x, y: p.y })));
+                }
+            }
+            drag = { mode: 'move', startX: pt.x, startY: pt.y, lastDx: 0, lastDy: 0, origShapes, origArrowPts, moved: false };
             if (wasArrow) renderItems();
             renderOverlay();
             return;
         }
-        if (arEl) {
-            const id = arEl.dataset.arrow;
-            selected = { type: 'arrow', id };
+        if (arId) {
+            selected = { type: 'arrow', id: arId };
             draw();
             return;
         }
         const wasArrow = selected?.type === 'arrow';
-        selected = null; connectFrom = null;
+        connectFrom = null;
+        if (selectMode || e.shiftKey) {
+            const baseIds = (e.ctrlKey || e.metaKey) ? new Set(selShapeIds() || []) : new Set();
+            selected = baseIds.size ? { type: 'shapes', ids: baseIds } : null;
+            drag = { mode: 'box', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, baseIds };
+            if (wasArrow) renderItems();
+            renderOverlay();
+            return;
+        }
+        selected = null;
         drag = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
         if (wasArrow) renderItems();
         renderOverlay();
@@ -779,15 +840,35 @@ export async function render(root, App) {
         }
         const pt = toWorld(e);
         if (drag.mode === 'move') {
-            const s = shapeById(drag.id);
-            if (!s) return;
-            const nx = snap(drag.origX + pt.x - drag.startX);
-            const ny = snap(drag.origY + pt.y - drag.startY);
-            if (nx !== s.x || ny !== s.y) {
+            const dx = snap(pt.x - drag.startX);
+            const dy = snap(pt.y - drag.startY);
+            if (dx !== drag.lastDx || dy !== drag.lastDy) {
                 if (!drag.moved) { pushUndo(); drag.moved = true; }
-                s.x = nx; s.y = ny;
+                drag.lastDx = dx; drag.lastDy = dy;
+                drag.origShapes.forEach((orig, id) => {
+                    const s = shapeById(id);
+                    if (s) { s.x = orig.x + dx; s.y = orig.y + dy; }
+                });
+                drag.origArrowPts.forEach((pts, id) => {
+                    const a = arrowById(id);
+                    if (a) a.points = pts.map(p => ({ x: p.x + dx, y: p.y + dy }));
+                });
                 draw();
             }
+        } else if (drag.mode === 'box') {
+            drag.x2 = pt.x; drag.y2 = pt.y;
+            const bx1 = Math.min(drag.x1, drag.x2), by1 = Math.min(drag.y1, drag.y2);
+            const bx2 = Math.max(drag.x1, drag.x2), by2 = Math.max(drag.y1, drag.y2);
+            const ids = new Set(drag.baseIds);
+            if (bx2 - bx1 > 4 || by2 - by1 > 4) {
+                for (const s of doc.shapes) {
+                    if (s.x + s.w / 2 >= bx1 && s.x - s.w / 2 <= bx2 && s.y + s.h / 2 >= by1 && s.y - s.h / 2 <= by2) {
+                        ids.add(s.id);
+                    }
+                }
+            }
+            selected = ids.size ? { type: 'shapes', ids } : null;
+            renderOverlay();
         } else if (drag.mode === 'resize') {
             const s = shapeById(drag.id);
             if (!s) return;
@@ -870,6 +951,7 @@ export async function render(root, App) {
         if (!drag) return;
         const d = drag; drag = null;
         if ((d.mode === 'move' || d.mode === 'resize' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
+        else if (d.mode === 'box') renderOverlay();
         else if (d.mode === 'arrowSeg' && !d.moved) {
             const a = arrowById(d.id);
             if (a) {
@@ -914,16 +996,16 @@ export async function render(root, App) {
             const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
             const s = { id: uid('s'), type: spec.type, x: cx, y: cy, w: spec.w, h: spec.h, color: activeColor, label: spec.label, textDir: 'h', z: maxZ + 1 };
             doc.shapes.push(s);
-            selected = { type: 'shape', id: s.id };
+            selected = { type: 'shapes', ids: new Set([s.id]) };
             scheduleSave(); draw();
             return;
         }
         const colBtn = e.target.closest('[data-color]');
         if (colBtn) {
             activeColor = colBtn.dataset.color;
-            if (selected?.type === 'shape') {
-                const s = shapeById(selected.id);
-                if (s && s.color !== activeColor) { pushUndo(); s.color = activeColor; scheduleSave(); }
+            if (selected?.type === 'shapes') {
+                const targets = selectedItemsList().filter(s => s.color !== activeColor);
+                if (targets.length) { pushUndo(); targets.forEach(s => { s.color = activeColor; }); scheduleSave(); }
             }
             draw(); return;
         }
@@ -938,35 +1020,53 @@ export async function render(root, App) {
         }
         const dirBtn = e.target.closest('[data-tdir]');
         if (dirBtn) {
-            const item = selectedItem();
-            if (item && item.textDir !== dirBtn.dataset.tdir) {
-                pushUndo(); item.textDir = dirBtn.dataset.tdir; scheduleSave(); draw();
+            const targets = selectedItemsList().filter(it => it.textDir !== dirBtn.dataset.tdir);
+            if (targets.length) {
+                pushUndo(); targets.forEach(it => { it.textDir = dirBtn.dataset.tdir; });
+                scheduleSave(); draw();
             }
         }
     });
 
-    el.connect.onclick = () => { connectMode = !connectMode; connectFrom = null; renderOverlay(); };
-    el.editTextBtn.onclick = () => { if (selected) editText(selected.type, selected.id); };
+    el.select.onclick = () => {
+        selectMode = !selectMode;
+        if (selectMode) { connectMode = false; connectFrom = null; }
+        renderOverlay();
+    };
+    el.connect.onclick = () => {
+        connectMode = !connectMode; connectFrom = null;
+        if (connectMode) selectMode = false;
+        renderOverlay();
+    };
+    el.editTextBtn.onclick = () => {
+        const sid = singleShapeId();
+        if (sid) editText('shape', sid);
+        else if (selected?.type === 'arrow') editText('arrow', selected.id);
+    };
 
     function reorder(dir) {
-        const item = selectedItem();
-        if (!item) return;
+        const items = selectedItemsList();
+        if (!items.length) return;
         pushUndo();
-        const all = orderedItems();
-        if (dir === 'front') item.z = (all.at(-1)?.z ?? 0) + 1;
-        else item.z = (all[0]?.z ?? 0) - 1;
-        orderedItems().forEach((entry, i) => { entry.item.z = i + 1; });
+        const selSet = new Set(items);
+        const all = orderedItems().map(e => e.item);
+        const rest = all.filter(it => !selSet.has(it));
+        const moved = all.filter(it => selSet.has(it));
+        const next = dir === 'front' ? [...rest, ...moved] : [...moved, ...rest];
+        next.forEach((it, i) => { it.z = i + 1; });
         scheduleSave(); draw();
     }
     el.front.onclick = () => reorder('front');
     el.back.onclick = () => reorder('back');
 
     function deleteSelected() {
-        if (!selected) return;
+        const items = selectedItemsList();
+        if (!items.length) return;
         pushUndo();
-        if (selected.type === 'shape') {
-            doc.shapes = doc.shapes.filter(s => s.id !== selected.id);
-            doc.arrows = doc.arrows.filter(a => a.from !== selected.id && a.to !== selected.id);
+        if (selected.type === 'shapes') {
+            const ids = selected.ids;
+            doc.shapes = doc.shapes.filter(s => !ids.has(s.id));
+            doc.arrows = doc.arrows.filter(a => !ids.has(a.from) && !ids.has(a.to));
         } else {
             doc.arrows = doc.arrows.filter(a => a.id !== selected.id);
         }
@@ -974,6 +1074,52 @@ export async function render(root, App) {
         scheduleSave(); draw();
     }
     el.del.onclick = deleteSelected;
+
+    function copySelected() {
+        const ids = selShapeIds();
+        if (!ids?.size) return;
+        const shapes = [...ids].map(shapeById).filter(Boolean).map(s => JSON.parse(JSON.stringify(s)));
+        if (!shapes.length) return;
+        const arrows = doc.arrows
+            .filter(a => ids.has(a.from) && ids.has(a.to))
+            .map(a => JSON.parse(JSON.stringify(a)));
+        clipboard = { shapes, arrows, offset: 20 };
+    }
+
+    function pasteClipboard() {
+        if (!clipboard?.shapes.length) return;
+        pushUndo();
+        const off = clipboard.offset;
+        clipboard.offset += 20;
+        let maxZ = Math.max(0, ...orderedItems().map(x => x.z));
+        const idMap = new Map();
+        const newIds = new Set();
+        for (const orig of clipboard.shapes) {
+            const nid = uid('s');
+            idMap.set(orig.id, nid);
+            newIds.add(nid);
+            doc.shapes.push({
+                ...JSON.parse(JSON.stringify(orig)),
+                id: nid,
+                x: snap(orig.x + off),
+                y: snap(orig.y + off),
+                z: ++maxZ
+            });
+        }
+        for (const orig of clipboard.arrows) {
+            const from = idMap.get(orig.from), to = idMap.get(orig.to);
+            if (!from || !to) continue;
+            doc.arrows.push({
+                ...JSON.parse(JSON.stringify(orig)),
+                id: uid('a'),
+                from, to,
+                points: (orig.points || []).map(p => ({ x: snap(p.x + off), y: snap(p.y + off) })),
+                z: ++maxZ
+            });
+        }
+        selected = { type: 'shapes', ids: newIds };
+        scheduleSave(); draw();
+    }
 
     function doUndo() {
         if (!undoStack.length) return;
@@ -1033,9 +1179,10 @@ export async function render(root, App) {
 
     // File operations (New, Open from working directory, Allow folder)
     $('#pm-new').onclick = async () => {
-        await flushWork();
+        await flushSave();
         doc = { version: 1, name: 'Untitled Process', savedName: '', shapes: [], arrows: [] };
-        selected = null; undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
+        selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
+        undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
         pan = { x: 0, y: 0, zoom: 1 };
         await saveNow(false); draw();
     };
@@ -1044,14 +1191,16 @@ export async function render(root, App) {
         const fname = el.files.value;
         if (!fname) return;
         try {
-            await flushWork();
+            await flushSave();
             const dir = await App.Storage.Local.dir(FOLDER, true);
             const fh = await dir.getFileHandle(fname);
             const data = JSON.parse(await (await fh.getFile()).text());
             if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process file.');
             doc = normalizeDoc({ version: 1, name: data.name || fname.replace(/\.json$/i, ''), savedName: fname, shapes: data.shapes, arrows: data.arrows });
-            selected = null; undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
+            selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
+            undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
             await App.Store.set(STATE_KEY, doc);
+            el.files.blur();
             fitView();
         } catch (e) { toast(e.message || 'Could not open file.', true); }
     };
@@ -1113,7 +1262,7 @@ export async function render(root, App) {
             if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process JSON.');
             pushUndo();
             doc = normalizeDoc({ version: 1, name: data.name || f.name.replace(/\.json$/i, ''), savedName: '', shapes: data.shapes, arrows: data.arrows });
-            selected = null;
+            selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
             await saveNow(false);
             fitView();
             toast('Process imported.');
@@ -1124,23 +1273,30 @@ export async function render(root, App) {
     const onKey = e => {
         if (!root.isConnected) return;
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.shiftKey) { e.preventDefault(); doRedo(); }
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(true); }
+        const mod = e.ctrlKey || e.metaKey;
+        const key = e.key.toLowerCase();
+        if (mod && key === 'z' && e.shiftKey) { e.preventDefault(); doRedo(); }
+        else if (mod && key === 'z') { e.preventDefault(); doUndo(); }
+        else if (mod && key === 'y') { e.preventDefault(); doRedo(); }
+        else if (mod && key === 's') { e.preventDefault(); saveNow(true); }
+        else if (mod && key === 'c') { e.preventDefault(); copySelected(); }
+        else if (mod && key === 'v') { e.preventDefault(); pasteClipboard(); }
         else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) { e.preventDefault(); deleteSelected(); } }
-        else if (e.key === 'Enter' && selected) { e.preventDefault(); editText(selected.type, selected.id); }
-        else if (e.key === 'Escape') { connectMode = false; connectFrom = null; selected = null; draw(); }
+        else if (e.key === 'Enter') {
+            const sid = singleShapeId();
+            if (sid) { e.preventDefault(); editText('shape', sid); }
+            else if (selected?.type === 'arrow') { e.preventDefault(); editText('arrow', selected.id); }
+        }
+        else if (e.key === 'Escape') { selectMode = false; connectMode = false; connectFrom = null; selected = null; draw(); }
     };
     document.addEventListener('keydown', onKey);
 
-    const prevFlush = flushWork;
     flushWork = async () => {
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
-        await prevFlush?.();
+        await flushSave();
     };
 
     draw();

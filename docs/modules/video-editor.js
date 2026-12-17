@@ -2,10 +2,13 @@ export const meta = { title: 'Video Studio' };
 
 /* ─────────────────────────────────────────────────────────────────────────
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
-   Supports images, videos, audio tracks, predefined screen animations (including Screen Zoom),
-   scene transitions, Piper neural TTS (EN/ES/DE/PL), and 1080p MP4 export.
+   Supports images, videos, audio tracks, screen/mic recording, trim start,
+   predefined screen animations, transitions, Piper neural TTS (EN/ES/DE/PL),
+   project persistence (App.Store + <working directory>/Video Studio/), and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
+const FOLDER = 'Video Studio';
+const STATE_KEY = 've_active_doc';
 const W = 1920, H = 1080;
 const PX_PER_SEC = 48;
 const BITRATE = 14_000_000;
@@ -182,11 +185,14 @@ export async function render(root, App) {
             <div class="banner">
                 <div class="banner-main" style="display:flex;align-items:center;gap:10px;min-width:0">
                     <span id="ve-title-view" class="banner-title" title="Click to rename">Training Video</span>
-                    <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:240px" spellcheck="false" placeholder="Video name">
+                    <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:220px" spellcheck="false" placeholder="Video name">
+                    <select id="ve-files" class="input" style="width:auto;max-width:160px;height:30px;font-size:.75rem;padding:0 8px" title="Saved projects in working directory" hidden></select>
+                    <button class="btn btn-outline btn-sm" id="ve-new" title="New blank project">+ New</button>
+                    <button class="btn btn-outline btn-sm" id="ve-allow" title="Allow access to working directory" hidden>Link folder</button>
                 </div>
                 <div class="banner-actions">
                     <span class="banner-status" id="ve-status"></span>
-                    <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview">Play</button>
+                    <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview (Space)">Play</button>
                     <button class="btn btn-outline btn-sm" id="ve-stop" title="Stop and rewind to 0s">Stop</button>
                     <button type="button" class="btn-icon" id="ve-fs" title="Fullscreen preview">${ICON_EXPAND}</button>
                     <button class="btn btn-primary btn-sm" id="ve-export" title="Render and download 1080p MP4">Render MP4</button>
@@ -196,11 +202,12 @@ export async function render(root, App) {
             <div class="toolbar">
                 <div class="toolbar-group">
                     <span class="toolbar-label">Clip</span>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X <input type="number" id="ve-x" class="input" min="-960" max="2880" step="10" style="width:66px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y <input type="number" id="ve-y" class="input" min="-540" max="1620" step="10" style="width:66px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Trim start offset inside video/audio">In <input type="number" id="ve-offset" class="input" min="0" step="0.1" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X <input type="number" id="ve-x" class="input" min="-960" max="2880" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y <input type="number" id="ve-y" class="input" min="-540" max="1620" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Trans <select id="ve-trans" class="input" style="width:auto;height:28px;padding:0 6px;font-size:.75rem" disabled>${TRANSITIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
                 </div>
                 <div class="toolbar-sep"></div>
@@ -209,6 +216,9 @@ export async function render(root, App) {
                     <button class="btn btn-outline btn-sm" id="ve-mute" style="height:28px" title="Mute / unmute clip audio" disabled>Mute</button>
                     <button class="btn btn-outline btn-sm" id="ve-front" style="height:28px" title="Bring layer forward" disabled>Front</button>
                     <button class="btn btn-outline btn-sm" id="ve-back" style="height:28px" title="Send layer backward" disabled>Back</button>
+                    <button class="btn btn-outline btn-sm" id="ve-dup" style="height:28px" title="Duplicate selected clip (Ctrl+D)" disabled>Dup</button>
+                    <button class="btn btn-outline btn-sm" id="ve-undo" style="height:28px" title="Undo (Ctrl+Z)" disabled>Undo</button>
+                    <button class="btn btn-outline btn-sm" id="ve-redo" style="height:28px" title="Redo (Ctrl+Y)" disabled>Redo</button>
                     <button type="button" class="btn-icon danger" id="ve-del" title="Remove clip from timeline (Del)" disabled>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                     </button>
@@ -225,8 +235,10 @@ export async function render(root, App) {
 
                     <div id="ve-pane-media" style="flex:1;min-height:0;display:flex;flex-direction:column">
                         <div class="file-list" id="ve-assets"><div class="list-empty">Add images, videos, or audio below.</div></div>
-                        <div class="action-row" style="border-top:1px solid var(--border)">
-                            <button type="button" class="btn-dashed" id="ve-add-media">+ Add Media</button>
+                        <div class="action-row" style="border-top:1px solid var(--border);flex-wrap:wrap;gap:6px">
+                            <button type="button" class="btn-dashed" id="ve-add-media" style="flex:1 1 100%">+ Add Media</button>
+                            <button type="button" class="btn-dashed" id="ve-rec-screen" title="Record screen into Media bin">● Screen</button>
+                            <button type="button" class="btn-dashed" id="ve-rec-mic" title="Record microphone into Media bin">● Mic</button>
                             <input type="file" id="ve-file-in" accept="image/*,video/*,audio/*" multiple hidden>
                         </div>
                     </div>
@@ -282,12 +294,12 @@ export async function render(root, App) {
 
     const $ = s => root.querySelector(s);
     const el = {
-        titleView: $('#ve-title-view'), titleIn: $('#ve-title-input'), status: $('#ve-status'),
+        titleView: $('#ve-title-view'), titleIn: $('#ve-title-input'), files: $('#ve-files'), newBtn: $('#ve-new'), allow: $('#ve-allow'), status: $('#ve-status'),
         play: $('#ve-play'), stop: $('#ve-stop'), fs: $('#ve-fs'), exportBtn: $('#ve-export'),
-        start: $('#ve-start'), dur: $('#ve-dur'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'), trans: $('#ve-trans'),
-        fit: $('#ve-fit'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), del: $('#ve-del'),
+        start: $('#ve-start'), dur: $('#ve-dur'), offset: $('#ve-offset'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'), trans: $('#ve-trans'),
+        fit: $('#ve-fit'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), dup: $('#ve-dup'), undo: $('#ve-undo'), redo: $('#ve-redo'), del: $('#ve-del'),
         paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'),
-        assets: $('#ve-assets'), addMedia: $('#ve-add-media'), fileIn: $('#ve-file-in'),
+        assets: $('#ve-assets'), addMedia: $('#ve-add-media'), recScreen: $('#ve-rec-screen'), recMic: $('#ve-rec-mic'), fileIn: $('#ve-file-in'),
         anims: $('#ve-anims'), animLbl: $('#ve-anim-lbl'), animParams: $('#ve-anim-params'),
         ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsGen: $('#ve-tts-gen'), ttsClear: $('#ve-tts-clear'), ttsScript: $('#ve-tts-script'),
         stage: $('#ve-stage'), canvas: $('#ve-canvas'), time: $('#ve-time'),
@@ -296,20 +308,29 @@ export async function render(root, App) {
     const ctx = el.canvas.getContext('2d');
 
     // ── State ────────────────────────────────────────────────────────────
-    let projectName = 'Training Video';
+    let projectName = 'Training Video', savedName = '';
     const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
-    let clips = [];      // { id, kind, assetId, animType, animName, paramsText, start, duration, x, y, scale, trans, layer, muted, mediaEl, audioNode }
+    let clips = [];      // { id, kind, assetId, assetName, animType, animName, paramsText, start, duration, offset, x, y, scale, trans, layer, muted, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
     let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
     let canvasDrag = null, tlDrag = null;
     let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
+    let recState = null;   // { mode, rec, stream, startMs, timer }
 
     let ttsCues = [], ttsPlayers = [], ttsRemoved = false;
     const wavCache = new Map();
     let piperCatalogLoaded = false;
+    const undoStack = [], redoStack = [];
 
-    const assetOf = c => (c.assetId ? assets.find(a => a.id === c.assetId) : null);
+    const assetOf = c => {
+        if (c.assetId) {
+            const byId = assets.find(a => a.id === c.assetId);
+            if (byId) return byId;
+        }
+        if (c.assetName) return assets.find(a => a.name === c.assetName) || null;
+        return null;
+    };
     const selectedClip = () => clips.find(c => c.id === selectedId) || null;
     const clipKind = c => c.kind || assetOf(c)?.kind;
     const isVisual = c => { const k = clipKind(c); return k === 'image' || k === 'video' || k === 'anim'; };
@@ -329,6 +350,192 @@ export async function render(root, App) {
     };
     const timelineEnd = () => Math.max(15, Math.ceil(contentEnd() + 3));
 
+    // ── Project serialization, Undo/Redo & Persistence ───────────────────
+    const serializeClip = c => ({
+        id: c.id,
+        kind: clipKind(c),
+        assetId: c.assetId || '',
+        assetName: assetOf(c)?.name || c.assetName || '',
+        animType: c.animType || '',
+        animName: c.animName || '',
+        paramsText: c.paramsText || '',
+        start: c.start,
+        duration: c.duration,
+        offset: c.offset || 0,
+        x: c.x,
+        y: c.y,
+        scale: c.scale,
+        trans: c.trans || '',
+        layer: c.layer,
+        muted: !!c.muted
+    });
+
+    const serializeDoc = () => ({
+        version: 1,
+        name: projectName,
+        savedName,
+        clips: clips.map(serializeClip),
+        ttsVoice: el.ttsVoice.value,
+        ttsRate: el.ttsRate.value,
+        ttsScript: el.ttsScript.value,
+        ttsRemoved
+    });
+
+    const snapState = () => JSON.stringify({
+        clips: clips.map(serializeClip),
+        ttsVoice: el.ttsVoice.value,
+        ttsRate: el.ttsRate.value,
+        ttsScript: el.ttsScript.value
+    });
+
+    function syncHistoryBtns() {
+        el.undo.disabled = !undoStack.length || exporting;
+        el.redo.disabled = !redoStack.length || exporting;
+    }
+
+    function pushUndo() {
+        undoStack.push(snapState());
+        if (undoStack.length > 25) undoStack.shift();
+        redoStack.length = 0;
+        syncHistoryBtns();
+    }
+
+    function createClipMedia(c, asset) {
+        if (!asset || (asset.kind !== 'video' && asset.kind !== 'audio')) return null;
+        const m = document.createElement(asset.kind);
+        m.preload = 'auto';
+        if (asset.kind === 'video') m.playsInline = true;
+        m.src = asset.url;
+        m.onseeked = () => { if (!playing && !exporting) drawCanvas(); };
+        m.onloadeddata = () => { if (!playing && !exporting) drawCanvas(); };
+        return m;
+    }
+
+    function hydrateClips(rawClips) {
+        for (const old of clips) {
+            if (old.mediaEl) { old.mediaEl.pause(); old.mediaEl.src = ''; }
+        }
+        clips = (rawClips || []).map((rc, i) => {
+            const c = {
+                id: String(rc.id || uid('c')),
+                kind: rc.kind || 'image',
+                assetId: rc.assetId || '',
+                assetName: rc.assetName || '',
+                animType: rc.animType || '',
+                animName: rc.animName || '',
+                paramsText: rc.paramsText || '',
+                start: snapT(num(rc.start, 0)),
+                duration: Math.max(0.3, snapT(num(rc.duration, 4))),
+                offset: Math.max(0, snapT(num(rc.offset, 0))),
+                x: num(rc.x, W / 2),
+                y: num(rc.y, H / 2),
+                scale: Math.max(0.05, Math.min(4, num(rc.scale, 1))),
+                trans: rc.trans || '',
+                layer: num(rc.layer, i + 1),
+                muted: !!rc.muted,
+                mediaEl: null,
+                audioNode: null
+            };
+            const a = assetOf(c);
+            if (a) {
+                c.assetId = a.id;
+                c.assetName = a.name;
+                c.mediaEl = createClipMedia(c, a);
+            }
+            return c;
+        });
+    }
+
+    function applySnapshot(raw) {
+        const data = JSON.parse(raw);
+        hydrateClips(data.clips);
+        if (data.ttsVoice && [...el.ttsVoice.options].some(o => o.value === data.ttsVoice)) el.ttsVoice.value = data.ttsVoice;
+        if (data.ttsRate != null) el.ttsRate.value = data.ttsRate;
+        if (data.ttsScript != null) el.ttsScript.value = data.ttsScript;
+        ttsCues = parseTtsScript(el.ttsScript.value);
+        if (selectedId && !clips.some(c => c.id === selectedId)) selectedId = null;
+        syncHistoryBtns();
+        renderTimeline();
+        seekTo(currentTime);
+        scheduleSave();
+    }
+
+    function doUndo() {
+        if (!undoStack.length || exporting) return;
+        if (playing) pause();
+        redoStack.push(snapState());
+        applySnapshot(undoStack.pop());
+    }
+
+    function doRedo() {
+        if (!redoStack.length || exporting) return;
+        if (playing) pause();
+        undoStack.push(snapState());
+        applySnapshot(redoStack.pop());
+    }
+
+    let saveTimer = null, statusTimer = null;
+    async function refreshFileList(interactive = false) {
+        try {
+            const dir = await App.Storage.Local.dir(FOLDER, interactive);
+            const files = [];
+            for await (const entry of dir.values()) {
+                if (entry.kind === 'file' && /\.json$/i.test(entry.name)) files.push(entry.name);
+            }
+            files.sort((a, b) => a.localeCompare(b));
+            el.allow.hidden = true;
+            if (!files.length) { el.files.hidden = true; return; }
+            const cur = cleanFile(projectName) + '.json';
+            el.files.innerHTML = '<option value="">Saved projects…</option>' +
+                files.map(f => `<option value="${esc(f)}"${f === cur ? ' selected' : ''}>${esc(f.replace(/\.json$/i, ''))}</option>`).join('');
+            el.files.hidden = false;
+        } catch (e) {
+            if (e.message === 'NEEDS_PERMISSION') el.allow.hidden = false;
+            el.files.hidden = true;
+        }
+    }
+
+    async function writeDisk(interactive = false) {
+        try {
+            const dir = await App.Storage.Local.dir(FOLDER, interactive);
+            const fname = cleanFile(projectName) + '.json';
+            if (savedName && savedName !== fname) {
+                try { await dir.removeEntry(savedName); } catch { /* ignore */ }
+            }
+            const fh = await dir.getFileHandle(fname, { create: true });
+            const w = await fh.createWritable();
+            const doc = serializeDoc();
+            await w.write(JSON.stringify({ version: 1, name: doc.name, clips: doc.clips, ttsVoice: doc.ttsVoice, ttsRate: doc.ttsRate, ttsScript: doc.ttsScript }, null, 2));
+            await w.close();
+            savedName = fname;
+            await App.Store.set(STATE_KEY, serializeDoc());
+            el.allow.hidden = true;
+            await refreshFileList(false);
+            return 'Saved to folder';
+        } catch (e) {
+            if (e.message === 'NEEDS_PERMISSION') el.allow.hidden = false;
+            return e.message === 'NO_FOLDER' || e.message === 'NEEDS_PERMISSION' ? 'Saved locally' : 'Save error';
+        }
+    }
+
+    async function saveNow(interactive = false) {
+        clearTimeout(saveTimer); saveTimer = null;
+        await App.Store.set(STATE_KEY, serializeDoc());
+        const msg = await writeDisk(interactive);
+        if (!exporting && !generatingTts && !recState) {
+            el.status.textContent = msg;
+            clearTimeout(statusTimer);
+            statusTimer = setTimeout(() => { if (el.status.textContent === msg) el.status.textContent = ''; }, 2000);
+        }
+    }
+
+    function scheduleSave() {
+        clearTimeout(saveTimer);
+        if (!exporting && !generatingTts && !recState) el.status.textContent = 'Saving…';
+        saveTimer = setTimeout(() => saveNow(false), 500);
+    }
+    const flushSave = async () => { if (saveTimer) await saveNow(false); };
+
     // ── Screen Zoom & Predefined Animations ──────────────────────────────
     function parseZoom(c) {
         const p = parseParams(c.paramsText);
@@ -345,7 +552,6 @@ export async function render(root, App) {
         return { cx: z.x, cy: z.y, w, h, z };
     }
 
-    // Linear viewport interpolation ensures smooth straight-line zoom directly to the target without hitting one border early
     function screenZoomAt(c, t) {
         const lt = t - c.start;
         if (lt < 0 || lt > c.duration) return null;
@@ -657,6 +863,7 @@ export async function render(root, App) {
         ttsRemoved = true;
         renderTimeline();
         drawCanvas();
+        scheduleSave();
         toast('Generated voice audio removed.');
     }
 
@@ -714,7 +921,7 @@ export async function render(root, App) {
             return false;
         } finally {
             generatingTts = false;
-            if (!exporting) el.status.textContent = '';
+            if (!exporting && !recState) el.status.textContent = '';
             syncInspector();
         }
     }
@@ -745,6 +952,7 @@ export async function render(root, App) {
         const m = c.mediaEl;
         if (!m) return;
         const rate = c.isTts ? ttsRateVal() : 1;
+        const offset = c.isTts ? 0 : (c.offset || 0);
         const dur = c.isTts ? ((m.duration || c.duration * rate) / rate) : c.duration;
         const active = t >= c.start && t < c.start + dur;
         if (c.audioNode) c.audioNode.gain.gain.value = (active && !c.muted) ? 1 : 0;
@@ -754,7 +962,8 @@ export async function render(root, App) {
             if (!m.paused) m.pause();
             return;
         }
-        const target = Math.min(Math.max(0, (t - c.start) * rate), Math.max(0, (m.duration || dur * rate) - 0.05));
+        const rawDur = Number.isFinite(m.duration) ? m.duration : (offset + dur * rate);
+        const target = Math.min(Math.max(0, offset + (t - c.start) * rate), Math.max(0, rawDur - 0.05));
         if (shouldPlay) {
             if (m.paused) {
                 if (Math.abs(m.currentTime - target) > 0.12) m.currentTime = target;
@@ -853,6 +1062,7 @@ export async function render(root, App) {
                 return;
             }
 
+            if (clipKind(sel) !== 'anim' && !assetOf(sel)) return;
             const { cx, cy, w, h } = clipRect(sel);
             const x = cx - w / 2, y = cy - h / 2;
             ctx.save();
@@ -887,20 +1097,28 @@ export async function render(root, App) {
     }
 
     function syncInspector() {
+        const title = projectName.trim();
+        el.titleView.textContent = title || 'Untitled Video';
+        el.titleView.classList.toggle('placeholder', !title);
+
         const c = selectedClip(), kind = c ? clipKind(c) : null;
         const vis = !!c && isVisual(c);
         const boxVis = vis && !isZoomClip(c);
+        const trimAudioVid = !!c && (kind === 'video' || kind === 'audio');
         const off = !c || exporting;
         el.start.disabled = off;
         el.dur.disabled = off;
         el.del.disabled = off;
+        el.dup.disabled = off;
+        el.offset.disabled = off || !trimAudioVid;
         [el.scale, el.x, el.y, el.trans, el.fit].forEach(n => { n.disabled = off || !boxVis; });
         [el.front, el.back].forEach(n => { n.disabled = off || !vis; });
-        el.mute.disabled = off || (kind !== 'video' && kind !== 'audio');
+        el.mute.disabled = off || !trimAudioVid;
 
         if (c) {
             el.start.value = c.start.toFixed(1);
             el.dur.value = c.duration.toFixed(1);
+            el.offset.value = trimAudioVid ? (c.offset || 0).toFixed(1) : '';
             el.scale.value = boxVis ? Math.round(c.scale * 100) : '';
             el.x.value = boxVis ? Math.round(c.x) : '';
             el.y.value = boxVis ? Math.round(c.y) : '';
@@ -909,7 +1127,7 @@ export async function render(root, App) {
             el.mute.classList.toggle('btn-primary', c.muted);
             el.mute.classList.toggle('btn-outline', !c.muted);
         } else {
-            [el.start, el.dur, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
+            [el.start, el.dur, el.offset, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
             el.trans.value = '';
             el.mute.textContent = 'Mute';
             el.mute.classList.remove('btn-primary');
@@ -935,6 +1153,7 @@ export async function render(root, App) {
         el.exportBtn.textContent = exporting ? 'Cancel' : 'Render MP4';
         el.exportBtn.className = 'btn btn-sm ' + (exporting ? 'btn-danger' : 'btn-primary');
         el.exportBtn.disabled = generatingTts || (!clips.length && !exporting);
+        syncHistoryBtns();
     }
 
     function renderAssets() {
@@ -974,17 +1193,18 @@ export async function render(root, App) {
 
         const ordered = [...clips].sort((a, b) => b.layer - a.layer);
         if (!ordered.length) {
-            el.tracks.innerHTML = '<div class="hint" style="padding:18px 14px;font-size:.75rem">Upload media or click an animation on the left to place it on the timeline.</div>';
+            el.tracks.innerHTML = '<div class="hint" style="padding:18px 14px;font-size:.75rem">Upload, record, or click an animation on the left to place it on the timeline.</div>';
         } else {
             el.tracks.innerHTML = ordered.map(c => {
                 const kind = clipKind(c), a = assetOf(c);
+                const missing = kind !== 'anim' && !a;
                 const sel = c.id === selectedId;
                 const left = c.start * PX_PER_SEC, w = Math.max(22, c.duration * PX_PER_SEC);
-                const bg = sel ? 'var(--teal-900)' : kind === 'video' ? 'var(--teal-100)' : kind === 'audio' ? '#E4F7F6' : kind === 'anim' ? 'var(--surface-in)' : '#FDF3DC';
-                const bd = sel ? 'var(--amber)' : kind === 'image' ? 'var(--amber)' : kind === 'anim' ? 'var(--teal-900)' : 'var(--teal-700)';
+                const bg = sel ? 'var(--teal-900)' : missing ? '#FCECEF' : kind === 'video' ? 'var(--teal-100)' : kind === 'audio' ? '#E4F7F6' : kind === 'anim' ? 'var(--surface-in)' : '#FDF3DC';
+                const bd = sel ? 'var(--amber)' : missing ? 'var(--red)' : kind === 'image' ? 'var(--amber)' : kind === 'anim' ? 'var(--teal-900)' : 'var(--teal-700)';
                 const fg = sel ? '#fff' : 'var(--ink)';
-                const prefix = kind === 'audio' ? '♪ ' : '';
-                const label = kind === 'anim' ? c.animName : (a?.name || 'Clip');
+                const prefix = missing ? '⚠ ' : kind === 'audio' ? '♪ ' : '';
+                const label = kind === 'anim' ? c.animName : (a?.name || c.assetName || 'Missing media');
                 const badges = c.trans ? ' ⇄' : '';
                 return `<div style="position:relative;height:26px">` +
                     `<div data-clip="${c.id}" style="position:absolute;left:${left}px;width:${w}px;height:26px;background:${bg};border:1.5px solid ${bd};border-radius:5px;color:${fg};font-size:.75rem;font-weight:600;display:flex;align-items:center;padding:0 8px;cursor:grab;overflow:hidden;white-space:nowrap">` +
@@ -1005,8 +1225,8 @@ export async function render(root, App) {
         updatePlayheadUI();
     }
 
-    // ── Adding/removing media, animations & timeline clips ───────────────
-    function loadAssetFile(file) {
+    // ── Adding/removing media, recording & timeline clips ────────────────
+    function loadAssetFile(file, fallbackDur = 5) {
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(file);
             if (file.type.startsWith('video/')) {
@@ -1015,7 +1235,7 @@ export async function render(root, App) {
                 v.onloadedmetadata = () => resolve({
                     id: uid('m'), name: file.name, kind: 'video', url,
                     w: v.videoWidth || W, h: v.videoHeight || H,
-                    duration: Math.max(0.5, Number.isFinite(v.duration) ? v.duration : 5)
+                    duration: Math.max(0.5, Number.isFinite(v.duration) ? v.duration : fallbackDur)
                 });
                 v.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
                 v.src = url;
@@ -1025,7 +1245,7 @@ export async function render(root, App) {
                 au.onloadedmetadata = () => resolve({
                     id: uid('m'), name: file.name, kind: 'audio', url,
                     w: 0, h: 0,
-                    duration: Math.max(0.5, Number.isFinite(au.duration) ? au.duration : 5)
+                    duration: Math.max(0.5, Number.isFinite(au.duration) ? au.duration : fallbackDur)
                 });
                 au.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
                 au.src = url;
@@ -1042,37 +1262,46 @@ export async function render(root, App) {
         });
     }
 
+    function relinkAsset(asset) {
+        let linked = false;
+        for (const c of clips) {
+            if (c.kind !== 'anim' && !assetOf(c) && c.assetName === asset.name) {
+                c.assetId = asset.id;
+                c.kind = asset.kind;
+                c.mediaEl = createClipMedia(c, asset);
+                linked = true;
+            }
+        }
+        if (linked) { renderTimeline(); drawCanvas(); }
+    }
+
     function addClipFromAsset(asset) {
+        pushUndo();
         const overlapping = clips.some(c => isVisual(c) && !isZoomClip(c) && currentTime >= c.start && currentTime < c.start + c.duration);
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
         const clip = {
-            id: uid('c'), kind: asset.kind, assetId: asset.id,
+            id: uid('c'), kind: asset.kind, assetId: asset.id, assetName: asset.name,
             start: snapT(currentTime),
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
+            offset: 0,
             x: W / 2, y: H / 2,
             scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
             trans: '', layer: maxLayer + 1,
             muted: false, mediaEl: null, audioNode: null
         };
-        if (asset.kind === 'video' || asset.kind === 'audio') {
-            const m = document.createElement(asset.kind);
-            m.preload = 'auto';
-            if (asset.kind === 'video') m.playsInline = true;
-            m.src = asset.url;
-            m.onseeked = () => { if (!playing && !exporting) drawCanvas(); };
-            m.onloadeddata = () => { if (!playing && !exporting) drawCanvas(); };
-            clip.mediaEl = m;
-        }
+        clip.mediaEl = createClipMedia(clip, asset);
         clips.push(clip);
         selectedId = clip.id;
         renderTimeline();
         seekTo(clip.start);
+        scheduleSave();
     }
 
     function removeAsset(id) {
         const idx = assets.findIndex(a => a.id === id);
         if (idx < 0) return;
         const [removed] = assets.splice(idx, 1);
+        if (clips.some(c => c.assetId === id)) pushUndo();
         for (const c of clips) {
             if (c.assetId === id && c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; }
         }
@@ -1082,15 +1311,17 @@ export async function render(root, App) {
         renderAssets();
         renderTimeline();
         drawCanvas();
+        scheduleSave();
     }
 
     function addAnimClip(spec) {
+        pushUndo();
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
         const start = spec.type === 'captions' ? 0 : snapT(currentTime);
         const duration = spec.type === 'captions' ? Math.max(10, Math.ceil(contentEnd() || spec.duration)) : spec.duration;
         const clip = {
-            id: uid('c'), kind: 'anim', animType: spec.type, animName: spec.name, paramsText: spec.params,
-            start, duration,
+            id: uid('c'), kind: 'anim', assetId: '', assetName: '', animType: spec.type, animName: spec.name, paramsText: spec.params,
+            start, duration, offset: 0,
             x: spec.x ?? W / 2, y: spec.y ?? H / 2, scale: 1, trans: '',
             layer: maxLayer + 1, muted: false, mediaEl: null, audioNode: null
         };
@@ -1098,15 +1329,94 @@ export async function render(root, App) {
         selectedId = clip.id;
         renderTimeline();
         seekTo(start);
+        scheduleSave();
     }
+
+    function stopRecording() {
+        if (!recState) return;
+        clearInterval(recState.timer);
+        if (recState.rec.state !== 'inactive') recState.rec.stop();
+    }
+
+    async function toggleRecord(mode) {
+        if (exporting) return;
+        if (recState) { stopRecording(); return; }
+        if (playing) pause();
+        try {
+            const stream = mode === 'screen'
+                ? await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true })
+                : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+
+            const candidates = mode === 'screen'
+                ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+                : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+            const mime = candidates.find(t => window.MediaRecorder?.isTypeSupported(t)) || '';
+            const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+            const chunks = [];
+            const startMs = performance.now();
+            const btn = mode === 'screen' ? el.recScreen : el.recMic;
+            const otherBtn = mode === 'screen' ? el.recMic : el.recScreen;
+            otherBtn.disabled = true;
+
+            const timer = setInterval(() => {
+                const sec = Math.floor((performance.now() - startMs) / 1000);
+                btn.textContent = `■ Stop (${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')})`;
+            }, 250);
+            btn.textContent = '■ Stop (0:00)';
+            btn.style.borderColor = 'var(--red)';
+            btn.style.color = 'var(--red)';
+
+            recState = { mode, rec, stream, startMs, timer };
+
+            if (mode === 'screen') {
+                const vt = stream.getVideoTracks()[0];
+                vt?.addEventListener('ended', () => { if (recState?.rec === rec) stopRecording(); });
+            }
+
+            rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+            rec.onstop = async () => {
+                clearInterval(timer);
+                stream.getTracks().forEach(t => t.stop());
+                recState = null;
+                el.recScreen.textContent = '● Screen';
+                el.recMic.textContent = '● Mic';
+                el.recScreen.disabled = false;
+                el.recMic.disabled = false;
+                btn.style.borderColor = '';
+                btn.style.color = '';
+                const durSec = Math.max(0.5, (performance.now() - startMs) / 1000);
+                if (!chunks.length || !root.isConnected) return;
+                const outType = rec.mimeType || mime || (mode === 'screen' ? 'video/webm' : 'audio/webm');
+                const ext = outType.includes('mp4') ? (mode === 'screen' ? 'mp4' : 'm4a') : 'webm';
+                const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
+                const file = new File(chunks, `${mode === 'screen' ? 'Screen' : 'Mic'} ${stamp}.${ext}`, { type: outType });
+                try {
+                    const a = await loadAssetFile(file, durSec);
+                    assets.push(a);
+                    relinkAsset(a);
+                    renderAssets();
+                    toast(`${mode === 'screen' ? 'Screen' : 'Mic'} recording added to Media.`);
+                } catch (err) { toast(err.message, true); }
+            };
+            rec.start(250);
+        } catch (e) {
+            if (e?.name !== 'NotAllowedError') toast('Recording failed: ' + (e.message || e), true);
+        }
+    }
+
+    el.recScreen.onclick = () => toggleRecord('screen');
+    el.recMic.onclick = () => toggleRecord('mic');
 
     el.addMedia.onclick = () => el.fileIn.click();
     el.fileIn.onchange = async () => {
         const files = [...(el.fileIn.files || [])];
         el.fileIn.value = '';
         for (const f of files) {
-            try { assets.push(await loadAssetFile(f)); }
-            catch (e) { toast(e.message, true); }
+            try {
+                const a = await loadAssetFile(f);
+                assets.push(a);
+                relinkAsset(a);
+            } catch (e) { toast(e.message, true); }
         }
         renderAssets();
     };
@@ -1125,9 +1435,17 @@ export async function render(root, App) {
         const spec = ANIMS.find(x => x.type === item.dataset.anim);
         if (spec) addAnimClip(spec);
     };
+
+    let animEditSaved = false;
+    el.animParams.onfocus = () => { animEditSaved = false; };
     el.animParams.oninput = () => {
         const c = selectedClip();
-        if (c?.kind === 'anim') { c.paramsText = el.animParams.value; drawCanvas(); }
+        if (c?.kind === 'anim') {
+            if (!animEditSaved) { pushUndo(); animEditSaved = true; }
+            c.paramsText = el.animParams.value;
+            drawCanvas();
+            scheduleSave();
+        }
     };
 
     // ── Canvas drag (move, proportional resize, Screen Zoom target/size) ─
@@ -1146,27 +1464,27 @@ export async function render(root, App) {
                 const x = cx - w / 2, y = cy - h / 2;
                 const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
                 if (corners.some(([hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 20)) {
-                    canvasDrag = { mode: 'zoomScale', clip: sel, cx, cy, startDist: Math.max(20, Math.hypot(pt.x - cx, pt.y - cy)), origScale: z.scale };
+                    canvasDrag = { mode: 'zoomScale', clip: sel, cx, cy, startDist: Math.max(20, Math.hypot(pt.x - cx, pt.y - cy)), origScale: z.scale, moved: false };
                     drawCanvas();
                     return;
                 }
                 if (pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h) {
-                    canvasDrag = { mode: 'zoomMove', clip: sel, startX: pt.x, startY: pt.y, origX: z.x, origY: z.y };
+                    canvasDrag = { mode: 'zoomMove', clip: sel, startX: pt.x, startY: pt.y, origX: z.x, origY: z.y, moved: false };
                     drawCanvas();
                     return;
                 }
-            } else {
+            } else if (clipKind(sel) === 'anim' || assetOf(sel)) {
                 const { cx, cy, w, h } = clipRect(sel);
                 const x = cx - w / 2, y = cy - h / 2;
                 const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
                 if (corners.some(([hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 18)) {
-                    canvasDrag = { mode: 'scale', clip: sel, cx, cy, startDist: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), origScale: sel.scale };
+                    canvasDrag = { mode: 'scale', clip: sel, cx, cy, startDist: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), origScale: sel.scale, moved: false };
                     return;
                 }
             }
         }
         const hit = clips
-            .filter(c => isVisual(c) && !isZoomClip(c) && currentTime >= c.start && currentTime < c.start + c.duration)
+            .filter(c => isVisual(c) && !isZoomClip(c) && (clipKind(c) === 'anim' || assetOf(c)) && currentTime >= c.start && currentTime < c.start + c.duration)
             .sort((a, b) => b.layer - a.layer)
             .find(c => {
                 const { cx, cy, w, h } = clipRect(c);
@@ -1175,7 +1493,7 @@ export async function render(root, App) {
         if (hit) {
             selectedId = hit.id;
             if (hit.kind === 'anim') setSideTab('anim');
-            canvasDrag = { mode: 'move', clip: hit, startX: pt.x, startY: pt.y, origX: hit.x, origY: hit.y };
+            canvasDrag = { mode: 'move', clip: hit, startX: pt.x, startY: pt.y, origX: hit.x, origY: hit.y, moved: false };
             renderTimeline();
             drawCanvas();
         } else {
@@ -1202,7 +1520,7 @@ export async function render(root, App) {
             if (currentTime < c.start || currentTime >= c.start + c.duration) currentTime = c.start;
             tlDrag = {
                 mode: trimEl ? (trimEl.dataset.trim === 'l' ? 'trimL' : 'trimR') : 'move',
-                clip: c, startClientX: e.clientX, origStart: c.start, origDur: c.duration
+                clip: c, startClientX: e.clientX, origStart: c.start, origDur: c.duration, origOffset: c.offset || 0, moved: false
             };
             renderTimeline();
             seekTo(currentTime);
@@ -1220,6 +1538,9 @@ export async function render(root, App) {
         if (canvasDrag) {
             const pt = toCanvasPt(e);
             const c = canvasDrag.clip;
+            if (!canvasDrag.moved && (Math.abs(pt.x - (canvasDrag.startX ?? canvasDrag.cx)) > 3 || Math.abs(pt.y - (canvasDrag.startY ?? canvasDrag.cy)) > 3)) {
+                pushUndo(); canvasDrag.moved = true;
+            }
             if (canvasDrag.mode === 'zoomMove') {
                 const nx = Math.min(W, Math.max(0, Math.round(canvasDrag.origX + (pt.x - canvasDrag.startX))));
                 const ny = Math.min(H, Math.max(0, Math.round(canvasDrag.origY + (pt.y - canvasDrag.startY))));
@@ -1247,17 +1568,26 @@ export async function render(root, App) {
                 seekTo(snapT((e.clientX - r.left) / PX_PER_SEC));
             } else {
                 const dt = (e.clientX - tlDrag.startClientX) / PX_PER_SEC;
+                if (!tlDrag.moved && Math.abs(e.clientX - tlDrag.startClientX) > 3) { pushUndo(); tlDrag.moved = true; }
                 const c = tlDrag.clip, a = assetOf(c);
-                const maxMedia = (a?.kind === 'video' || a?.kind === 'audio') ? a.duration : Infinity;
+                const hasTrim = a?.kind === 'video' || a?.kind === 'audio';
+                const maxMedia = hasTrim ? a.duration : Infinity;
                 if (tlDrag.mode === 'move') {
                     c.start = snapT(Math.max(0, tlDrag.origStart + dt));
                 } else if (tlDrag.mode === 'trimR') {
-                    c.duration = snapT(Math.min(maxMedia, Math.max(0.3, tlDrag.origDur + dt)));
+                    const maxDur = hasTrim ? Math.max(0.3, a.duration - (c.offset || 0)) : Infinity;
+                    c.duration = snapT(Math.min(maxDur, Math.max(0.3, tlDrag.origDur + dt)));
                 } else {
                     const end = tlDrag.origStart + tlDrag.origDur;
-                    const ns = snapT(Math.min(end - 0.3, Math.max(0, tlDrag.origStart + dt)));
+                    const minStart = hasTrim ? Math.max(0, tlDrag.origStart - tlDrag.origOffset) : 0;
+                    const ns = snapT(Math.min(end - 0.3, Math.max(minStart, tlDrag.origStart + dt)));
                     const nd = snapT(end - ns);
-                    if (nd <= maxMedia) { c.start = ns; c.duration = nd; }
+                    if (hasTrim) {
+                        const noff = snapT(tlDrag.origOffset + (ns - tlDrag.origStart));
+                        if (nd <= maxMedia - noff) { c.start = ns; c.duration = nd; c.offset = noff; }
+                    } else {
+                        c.start = ns; c.duration = nd;
+                    }
                 }
                 renderTimeline();
                 drawCanvas();
@@ -1265,8 +1595,17 @@ export async function render(root, App) {
         }
     };
     const onUp = () => {
-        if (canvasDrag) { canvasDrag = null; drawCanvas(); }
-        if (tlDrag) { tlDrag = null; }
+        if (canvasDrag) {
+            const moved = canvasDrag.moved;
+            canvasDrag = null;
+            drawCanvas();
+            if (moved) scheduleSave();
+        }
+        if (tlDrag) {
+            const moved = tlDrag.moved;
+            tlDrag = null;
+            if (moved) scheduleSave();
+        }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1278,39 +1617,52 @@ export async function render(root, App) {
         if (tBtn) setSideTab(tBtn.dataset.tab);
     });
 
+    let ttsSaved = false;
+    el.ttsScript.onfocus = () => { ttsSaved = false; };
     el.ttsScript.oninput = () => {
+        if (!ttsSaved) { pushUndo(); ttsSaved = true; }
         ttsRemoved = false;
         ttsCues = parseTtsScript(el.ttsScript.value);
         renderTimeline();
         drawCanvas();
+        scheduleSave();
     };
-    el.ttsRate.onchange = () => { updatePlayheadUI(); drawCanvas(); };
-    el.ttsVoice.onchange = () => { ttsRemoved = false; disposeTtsPlayers(); updatePlayheadUI(); syncInspector(); };
+    el.ttsRate.onchange = () => { pushUndo(); updatePlayheadUI(); drawCanvas(); scheduleSave(); };
+    el.ttsVoice.onchange = () => { pushUndo(); ttsRemoved = false; disposeTtsPlayers(); updatePlayheadUI(); syncInspector(); scheduleSave(); };
     el.ttsGen.onclick = async () => {
         ttsRemoved = false;
         ensureAudio();
         if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
-        if (await prepareTtsAudio()) { renderTimeline(); drawCanvas(); toast('Voice audio ready.'); }
+        if (await prepareTtsAudio()) { renderTimeline(); drawCanvas(); scheduleSave(); toast('Voice audio ready.'); }
     };
     el.ttsClear.onclick = removeGeneratedAudio;
 
-    el.start.onchange = () => { const c = selectedClip(); if (c) { c.start = snapT(parseFloat(el.start.value) || 0); renderTimeline(); seekTo(c.start); } };
+    el.start.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.start = snapT(parseFloat(el.start.value) || 0); renderTimeline(); seekTo(c.start); scheduleSave(); } };
     el.dur.onchange = () => {
         const c = selectedClip(), a = c && assetOf(c);
         if (!c) return;
-        const maxMedia = (a?.kind === 'video' || a?.kind === 'audio') ? a.duration : Infinity;
-        c.duration = snapT(Math.min(maxMedia, Math.max(0.3, parseFloat(el.dur.value) || 1)));
-        renderTimeline(); drawCanvas();
+        pushUndo();
+        const maxDur = (a?.kind === 'video' || a?.kind === 'audio') ? Math.max(0.3, a.duration - (c.offset || 0)) : Infinity;
+        c.duration = snapT(Math.min(maxDur, Math.max(0.3, parseFloat(el.dur.value) || 1)));
+        renderTimeline(); drawCanvas(); scheduleSave();
+    };
+    el.offset.onchange = () => {
+        const c = selectedClip(), a = c && assetOf(c);
+        if (!c || !a || (a.kind !== 'video' && a.kind !== 'audio')) return;
+        pushUndo();
+        c.offset = snapT(Math.min(Math.max(0, parseFloat(el.offset.value) || 0), Math.max(0, a.duration - 0.3)));
+        c.duration = snapT(Math.min(c.duration, Math.max(0.3, a.duration - c.offset)));
+        renderTimeline(); seekTo(currentTime); scheduleSave();
     };
     el.scale.onchange = () => {
         const c = selectedClip();
-        if (c) { c.scale = Math.max(0.05, Math.min(4, (parseFloat(el.scale.value) || 100) / 100)); syncInspector(); drawCanvas(); }
+        if (c) { pushUndo(); c.scale = Math.max(0.05, Math.min(4, (parseFloat(el.scale.value) || 100) / 100)); syncInspector(); drawCanvas(); scheduleSave(); }
     };
-    el.x.onchange = () => { const c = selectedClip(); if (c) { c.x = Math.round(parseFloat(el.x.value) || 0); drawCanvas(); } };
-    el.y.onchange = () => { const c = selectedClip(); if (c) { c.y = Math.round(parseFloat(el.y.value) || 0); drawCanvas(); } };
-    el.trans.onchange = () => { const c = selectedClip(); if (c) { c.trans = el.trans.value; renderTimeline(); drawCanvas(); } };
-    el.fit.onclick = () => { const c = selectedClip(); if (c) { c.x = W / 2; c.y = H / 2; c.scale = 1; syncInspector(); drawCanvas(); } };
-    el.mute.onclick = () => { const c = selectedClip(); if (c) { c.muted = !c.muted; syncInspector(); syncAllMedia(playing); } };
+    el.x.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = Math.round(parseFloat(el.x.value) || 0); drawCanvas(); scheduleSave(); } };
+    el.y.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.y = Math.round(parseFloat(el.y.value) || 0); drawCanvas(); scheduleSave(); } };
+    el.trans.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.trans = el.trans.value; renderTimeline(); drawCanvas(); scheduleSave(); } };
+    el.fit.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = W / 2; c.y = H / 2; c.scale = 1; syncInspector(); drawCanvas(); scheduleSave(); } };
+    el.mute.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.muted = !c.muted; syncInspector(); syncAllMedia(playing); scheduleSave(); } };
 
     function reorder(dir) {
         const c = selectedClip();
@@ -1319,20 +1671,47 @@ export async function render(root, App) {
         const idx = sorted.indexOf(c);
         const swap = dir === 'front' ? idx + 1 : idx - 1;
         if (swap < 0 || swap >= sorted.length) return;
+        pushUndo();
         [sorted[idx], sorted[swap]] = [sorted[swap], sorted[idx]];
         sorted.forEach((it, i) => { it.layer = i + 1; });
-        renderTimeline(); drawCanvas();
+        renderTimeline(); drawCanvas(); scheduleSave();
     }
     el.front.onclick = () => reorder('front');
     el.back.onclick = () => reorder('back');
 
+    function duplicateSelected() {
+        const c = selectedClip();
+        if (!c || exporting) return;
+        pushUndo();
+        const maxLayer = clips.reduce((m, x) => Math.max(m, x.layer), 0);
+        const a = assetOf(c);
+        const copy = {
+            ...serializeClip(c),
+            id: uid('c'),
+            start: snapT(c.start + c.duration),
+            layer: maxLayer + 1,
+            mediaEl: null,
+            audioNode: null
+        };
+        copy.mediaEl = createClipMedia(copy, a);
+        clips.push(copy);
+        selectedId = copy.id;
+        renderTimeline();
+        seekTo(copy.start);
+        scheduleSave();
+    }
+    el.dup.onclick = duplicateSelected;
+    el.undo.onclick = doUndo;
+    el.redo.onclick = doRedo;
+
     function deleteClip() {
         if (!selectedId || exporting) return;
+        pushUndo();
         const c = selectedClip();
         if (c?.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; }
         clips = clips.filter(x => x.id !== selectedId);
         selectedId = null;
-        renderTimeline(); drawCanvas();
+        renderTimeline(); drawCanvas(); scheduleSave();
     }
     el.del.onclick = deleteClip;
 
@@ -1348,6 +1727,71 @@ export async function render(root, App) {
     el.fs.onclick = () => {
         if (document.fullscreenElement === el.stage) document.exitFullscreen?.();
         else el.stage.requestFullscreen?.().catch(() => {});
+    };
+
+    // ── Project rename, New, Open & Allow folder ─────────────────────────
+    let cancelTitle = false;
+    el.titleView.onclick = () => {
+        el.titleIn.value = projectName;
+        el.titleView.style.display = 'none';
+        el.titleIn.style.display = 'block';
+        el.titleIn.focus(); el.titleIn.select();
+    };
+    el.titleIn.onblur = () => {
+        el.titleIn.style.display = 'none';
+        el.titleView.style.display = '';
+        if (!cancelTitle) {
+            const next = el.titleIn.value.trim() || 'Untitled Video';
+            if (next !== projectName) { projectName = next; saveNow(false); }
+        }
+        cancelTitle = false;
+        syncInspector();
+    };
+    el.titleIn.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
+        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
+    };
+
+    function loadProjectData(data, fname = '') {
+        if (playing) pause();
+        projectName = data.name || (fname ? fname.replace(/\.json$/i, '') : 'Untitled Video');
+        savedName = fname;
+        if (data.ttsVoice && [...el.ttsVoice.options].some(o => o.value === data.ttsVoice)) el.ttsVoice.value = data.ttsVoice;
+        el.ttsRate.value = data.ttsRate || '1';
+        el.ttsScript.value = data.ttsScript || '';
+        ttsRemoved = !!data.ttsRemoved;
+        ttsCues = parseTtsScript(el.ttsScript.value);
+        disposeTtsPlayers();
+        hydrateClips(data.clips || []);
+        selectedId = null;
+        undoStack.length = 0; redoStack.length = 0;
+        syncHistoryBtns();
+        renderTimeline();
+        seekTo(0);
+    }
+
+    el.newBtn.onclick = async () => {
+        if (exporting || recState) return;
+        await flushSave();
+        loadProjectData({ name: 'Untitled Video', clips: [], ttsRate: '1', ttsScript: '' }, '');
+        await saveNow(false);
+    };
+    el.allow.onclick = () => saveNow(true);
+    el.files.onchange = async () => {
+        const fname = el.files.value;
+        if (!fname) return;
+        try {
+            await flushSave();
+            const dir = await App.Storage.Local.dir(FOLDER, true);
+            const fh = await dir.getFileHandle(fname);
+            const data = JSON.parse(await (await fh.getFile()).text());
+            if (!Array.isArray(data.clips)) throw new Error('Invalid video project file.');
+            loadProjectData(data, fname);
+            await App.Store.set(STATE_KEY, serializeDoc());
+            el.files.blur();
+            const missing = [...new Set(clips.filter(c => clipKind(c) !== 'anim' && !assetOf(c)).map(c => c.assetName).filter(Boolean))];
+            if (missing.length) toast(`Project loaded. Re-add media to relink: ${missing.join(', ')}`);
+        } catch (e) { toast(e.message || 'Could not open project.', true); }
     };
 
     // ── Playback & 1080p MP4 rendering ───────────────────────────────────
@@ -1408,7 +1852,7 @@ export async function render(root, App) {
             if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
             return;
         }
-        if (generatingTts) return;
+        if (generatingTts || recState) return;
         if (!clips.length) return toast('Add at least one clip to the timeline first.', true);
         if (playing) pause();
 
@@ -1417,7 +1861,7 @@ export async function render(root, App) {
         if (ttsCues.length && !ttsRemoved && !(await prepareTtsAudio())) return;
 
         const total = contentEnd();
-        const hasAudio = clips.some(c => (clipKind(c) === 'video' || clipKind(c) === 'audio') && !c.muted) || ttsPlayers.length > 0;
+        const hasAudio = clips.some(c => (clipKind(c) === 'video' || clipKind(c) === 'audio') && !c.muted && assetOf(c)) || ttsPlayers.length > 0;
         const candidates = hasAudio
             ? [
                 'video/mp4;codecs=avc1.64002A,mp4a.40.2',
@@ -1521,30 +1965,18 @@ export async function render(root, App) {
     }
     el.exportBtn.onclick = exportMp4;
 
-    // ── Title rename & keyboard shortcuts ────────────────────────────────
-    let cancelTitle = false;
-    el.titleView.onclick = () => {
-        el.titleIn.value = projectName;
-        el.titleView.style.display = 'none';
-        el.titleIn.style.display = 'block';
-        el.titleIn.focus(); el.titleIn.select();
-    };
-    el.titleIn.onblur = () => {
-        el.titleIn.style.display = 'none';
-        el.titleView.style.display = '';
-        if (!cancelTitle) projectName = el.titleIn.value.trim() || 'Untitled Video';
-        cancelTitle = false;
-        el.titleView.textContent = projectName;
-    };
-    el.titleIn.onkeydown = e => {
-        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
-        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
-    };
-
+    // ── Keyboard shortcuts ───────────────────────────────────────────────
     const onKey = e => {
         if (!root.isConnected) return;
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        if (e.key === ' ') { e.preventDefault(); if (!exporting) (playing ? pause() : play()); }
+        const mod = e.ctrlKey || e.metaKey;
+        const key = e.key.toLowerCase();
+        if (mod && key === 'z' && e.shiftKey) { e.preventDefault(); doRedo(); }
+        else if (mod && key === 'z') { e.preventDefault(); doUndo(); }
+        else if (mod && key === 'y') { e.preventDefault(); doRedo(); }
+        else if (mod && key === 'd') { e.preventDefault(); duplicateSelected(); }
+        else if (mod && key === 's') { e.preventDefault(); saveNow(true); }
+        else if (e.key === ' ') { e.preventDefault(); if (!exporting) (playing ? pause() : play()); }
         else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) { e.preventDefault(); deleteClip(); }
     };
     document.addEventListener('keydown', onKey);
@@ -1552,6 +1984,7 @@ export async function render(root, App) {
     cleanupWork = async () => {
         exporting = false;
         if (playing) pause();
+        stopRecording();
         if (document.fullscreenElement === el.stage) document.exitFullscreen?.().catch(() => {});
         if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
         document.removeEventListener('keydown', onKey);
@@ -1559,6 +1992,7 @@ export async function render(root, App) {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
+        await flushSave();
         disposeTtsPlayers();
         for (const c of clips) { if (c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; } }
         for (const a of assets) URL.revokeObjectURL(a.url);
@@ -1567,7 +2001,13 @@ export async function render(root, App) {
         try { await audioCtx?.close(); } catch {}
     };
 
+    const saved = await App.Store.get(STATE_KEY);
+    if (saved && Array.isArray(saved.clips)) {
+        loadProjectData(saved, saved.savedName || '');
+    } else {
+        renderTimeline();
+        drawCanvas();
+    }
     renderAssets();
-    renderTimeline();
-    drawCanvas();
+    refreshFileList(false);
 }

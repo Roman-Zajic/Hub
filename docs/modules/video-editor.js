@@ -3,7 +3,7 @@ export const meta = { title: 'Video Studio' };
 /* ─────────────────────────────────────────────────────────────────────────
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
    Supports images, videos, audio tracks, predefined canvas animations,
-   proportional layout, smooth zoom highlights, Piper neural TTS (EN/ES/DE/PL), and 1080p MP4 export.
+   scene transitions, smooth zoom highlights, Piper neural TTS (EN/ES/DE/PL), and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
 const W = 1920, H = 1080;
@@ -45,6 +45,14 @@ const ANIMS = [
         duration: 6,
         params: 'items: Open Settings | Select Folder | Click Start | Render MP4\ndelay: 0.8\nbg: #005A5A\ncolor: #FFFFFF\naccent: #E1A01E\nsize: 34'
     }
+];
+
+const TRANSITIONS = [
+    ['',       'None'],
+    ['fade',   'Fade'],
+    ['slideL', 'Slide Left'],
+    ['slideU', 'Slide Up'],
+    ['zoomIn', 'Zoom In']
 ];
 
 const snapT = t => Math.max(0, Math.round(t * 10) / 10);
@@ -119,6 +127,7 @@ export async function render(root, App) {
                     <span class="banner-status" id="ve-status"></span>
                     <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview">Play</button>
                     <button class="btn btn-outline btn-sm" id="ve-stop" title="Stop and rewind to 0s">Stop</button>
+                    <button class="btn btn-outline btn-sm" id="ve-fs" title="Preview in fullscreen">Fullscreen</button>
                     <button class="btn btn-primary btn-sm" id="ve-export" title="Render and download 1080p MP4">Render MP4</button>
                 </div>
             </div>
@@ -126,11 +135,12 @@ export async function render(root, App) {
             <div class="toolbar">
                 <div class="toolbar-group">
                     <span class="toolbar-label">Clip</span>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X% <input type="number" id="ve-x" class="input" min="-50" max="150" step="1" style="width:56px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y% <input type="number" id="ve-y" class="input" min="-50" max="150" step="1" style="width:56px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X% <input type="number" id="ve-x" class="input" min="-50" max="150" step="1" style="width:54px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y% <input type="number" id="ve-y" class="input" min="-50" max="150" step="1" style="width:54px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Trans <select id="ve-trans" class="input" style="width:auto;height:28px;padding:0 6px;font-size:.75rem" disabled>${TRANSITIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
                 </div>
                 <div class="toolbar-sep"></div>
                 <div class="toolbar-group">
@@ -159,11 +169,10 @@ export async function render(root, App) {
 
             <div style="flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:12px">
                 <div class="file-panel" style="min-height:0">
-                    <div class="panel-actions" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                        <div class="seg" style="height:26px">
-                            <button type="button" data-tab="media" class="on" style="padding:0 9px;font-size:.7rem">Media</button><button type="button" data-tab="anim" style="padding:0 9px;font-size:.7rem">Anim</button><button type="button" data-tab="voice" style="padding:0 9px;font-size:.7rem">Voice</button>
+                    <div class="panel-actions" style="display:flex;align-items:center">
+                        <div class="seg" style="height:28px;width:100%;display:flex">
+                            <button type="button" data-tab="media" class="on" style="flex:1;padding:0 6px;font-size:.7rem">Media</button><button type="button" data-tab="anim" style="flex:1;padding:0 6px;font-size:.7rem">Animations</button><button type="button" data-tab="voice" style="flex:1;padding:0 6px;font-size:.7rem">Voice</button>
                         </div>
-                        <span class="hint" id="ve-tab-hint" style="font-size:.6875rem">Click to add</span>
                     </div>
 
                     <div id="ve-pane-media" style="flex:1;min-height:0;display:flex;flex-direction:column">
@@ -176,7 +185,7 @@ export async function render(root, App) {
 
                     <div id="ve-pane-anim" style="flex:1;min-height:0;display:flex;flex-direction:column" hidden>
                         <div class="file-list" id="ve-anims" style="flex:0 0 auto">
-                            ${ANIMS.map(a => `<div class="file-item" data-anim="${a.type}" title="Click to add ${esc(a.name)} at playhead"><span style="color:var(--teal-700);font-weight:700;margin-right:4px">✦</span>${esc(a.name)}</div>`).join('')}
+                            ${ANIMS.map(a => `<div class="file-item" data-anim="${a.type}" title="Click to add ${esc(a.name)} at playhead">${esc(a.name)}</div>`).join('')}
                         </div>
                         <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:10px;border-top:1px solid var(--border)">
                             <span class="toolbar-label" id="ve-anim-lbl">Parameters</span>
@@ -196,11 +205,10 @@ export async function render(root, App) {
                             <button type="button" class="btn btn-outline btn-sm" id="ve-tts-gen" style="height:28px" title="Pre-generate voice audio">Generate</button>
                         </div>
                         <textarea id="ve-tts-script" class="editor-textarea" style="padding:10px;font-size:.75rem;line-height:1.45" spellcheck="false" placeholder="00:00 Welcome to the guide&#10;00:04.5 Click Settings here&#10;00:09 Save and close"></textarea>
-                        <div class="hint" style="font-size:.6875rem;line-height:1.3">Format: <code>MM:SS Text</code>. First use downloads the chosen voice (~50 MB) and caches it offline in your browser.</div>
                     </div>
                 </div>
 
-                <div style="display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;padding:12px;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden">
+                <div id="ve-stage" style="display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;padding:12px;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden">
                     <canvas id="ve-canvas" width="${W}" height="${H}" style="max-width:100%;max-height:100%;aspect-ratio:16/9;background:#000;border-radius:4px;box-shadow:var(--shadow-md);touch-action:none;cursor:default"></canvas>
                 </div>
             </div>
@@ -226,15 +234,15 @@ export async function render(root, App) {
     const $ = s => root.querySelector(s);
     const el = {
         titleView: $('#ve-title-view'), titleIn: $('#ve-title-input'), status: $('#ve-status'),
-        play: $('#ve-play'), stop: $('#ve-stop'), exportBtn: $('#ve-export'),
-        start: $('#ve-start'), dur: $('#ve-dur'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'),
+        play: $('#ve-play'), stop: $('#ve-stop'), fs: $('#ve-fs'), exportBtn: $('#ve-export'),
+        start: $('#ve-start'), dur: $('#ve-dur'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'), trans: $('#ve-trans'),
         fit: $('#ve-fit'), zoomBtn: $('#ve-zoom'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), del: $('#ve-del'),
         zoomBar: $('#ve-zoom-bar'), zStart: $('#ve-z-start'), zDur: $('#ve-z-dur'), zScale: $('#ve-z-scale'), zX: $('#ve-z-x'), zY: $('#ve-z-y'),
-        paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'), tabHint: $('#ve-tab-hint'),
+        paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'),
         assets: $('#ve-assets'), addMedia: $('#ve-add-media'), fileIn: $('#ve-file-in'),
         anims: $('#ve-anims'), animLbl: $('#ve-anim-lbl'), animParams: $('#ve-anim-params'),
         ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsGen: $('#ve-tts-gen'), ttsScript: $('#ve-tts-script'),
-        canvas: $('#ve-canvas'), time: $('#ve-time'),
+        stage: $('#ve-stage'), canvas: $('#ve-canvas'), time: $('#ve-time'),
         tlScroll: $('#ve-tl-scroll'), tlInner: $('#ve-tl-inner'), ruler: $('#ve-ruler'), tracks: $('#ve-tracks'), playhead: $('#ve-playhead')
     };
     const ctx = el.canvas.getContext('2d');
@@ -242,7 +250,7 @@ export async function render(root, App) {
     // ── State ────────────────────────────────────────────────────────────
     let projectName = 'Training Video';
     const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
-    let clips = [];      // { id, kind, assetId, animType, animName, paramsText, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
+    let clips = [];      // { id, kind, assetId, animType, animName, paramsText, start, duration, x, y, scale, trans, layer, muted, zoom, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
     let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
@@ -286,7 +294,6 @@ export async function render(root, App) {
             ctx.restore();
             return { w: Math.max(120, tw + 56), h: size + 32, p };
         }
-        // list
         const items = (p.items || '').split('|').map(s => s.trim()).filter(Boolean);
         const list = items.length ? items : ['Item 1'];
         const size = Math.max(14, num(p.size, 34));
@@ -303,7 +310,7 @@ export async function render(root, App) {
         };
     }
 
-    function drawAnimClip(c, rect, t) {
+    function drawAnimClip(c, rect, t, alphaMul) {
         const lt = Math.max(0, t - c.start);
         const outro = c.duration - lt < 0.2 ? Math.max(0, (c.duration - lt) / 0.2) : 1;
         const m = measureAnim(c);
@@ -318,7 +325,7 @@ export async function render(root, App) {
             const lw = Math.max(2, num(m.p.width, 8)) * s;
             const rad = Math.max(0, num(m.p.radius, 14)) * s;
             const perim = 2 * (w + h);
-            ctx.globalAlpha = outro;
+            ctx.globalAlpha = outro * alphaMul;
             ctx.strokeStyle = m.p.color || '#E1A01E';
             ctx.lineWidth = lw;
             ctx.lineCap = 'round';
@@ -332,7 +339,7 @@ export async function render(root, App) {
             const size = Math.max(14, num(m.p.size, 36)) * s;
             const rad = Math.max(0, num(m.p.radius, 12)) * s;
             const pop = 0.92 + 0.08 * u;
-            ctx.globalAlpha = u * outro;
+            ctx.globalAlpha = u * outro * alphaMul;
             ctx.translate(cx, cy + (1 - u) * 16 * s);
             ctx.scale(pop, pop);
             ctx.fillStyle = m.p.bg || '#005A5A';
@@ -359,7 +366,7 @@ export async function render(root, App) {
                 const u = ease(Math.min(1, (lt - startAt) / 0.35));
                 const ry = y + idx * (rowH + gap);
                 const rx = x + (1 - u) * 24 * s;
-                ctx.globalAlpha = u * outro;
+                ctx.globalAlpha = u * outro * alphaMul;
 
                 ctx.fillStyle = bg;
                 roundRectPath(ctx, rx, ry, w, rowH, 10 * s);
@@ -418,6 +425,22 @@ export async function render(root, App) {
         if (w >= W) cx = Math.min(w / 2, Math.max(W - w / 2, cx));
         if (h >= H) cy = Math.min(h / 2, Math.max(H - h / 2, cy));
         return { cx, cy, w, h };
+    }
+
+    function applyTransition(c, rect, t) {
+        if (!c.trans) return { ...rect, alpha: 1 };
+        const dur = Math.min(0.5, c.duration * 0.4);
+        const lt = t - c.start;
+        if (lt >= dur || dur <= 0) return { ...rect, alpha: 1 };
+        const u = ease(lt / dur);
+        if (c.trans === 'fade') return { ...rect, alpha: u };
+        if (c.trans === 'slideL') return { ...rect, cx: rect.cx + (1 - u) * W * 0.25, alpha: u };
+        if (c.trans === 'slideU') return { ...rect, cy: rect.cy + (1 - u) * H * 0.25, alpha: u };
+        if (c.trans === 'zoomIn') {
+            const s = 0.88 + 0.12 * u;
+            return { cx: rect.cx, cy: rect.cy, w: rect.w * s, h: rect.h * s, alpha: u };
+        }
+        return { ...rect, alpha: 1 };
     }
 
     // ── Piper neural TTS (EN/ES/DE/PL) ───────────────────────────────────
@@ -586,19 +609,22 @@ export async function render(root, App) {
             .sort((a, b) => a.layer - b.layer);
 
         for (const c of active) {
-            const rect = clipRect(c, currentTime);
+            const tr = applyTransition(c, clipRect(c, currentTime), currentTime);
             if (clipKind(c) === 'anim') {
-                drawAnimClip(c, rect, currentTime);
+                drawAnimClip(c, tr, currentTime, tr.alpha);
                 continue;
             }
             const a = assetOf(c);
             const media = c.mediaEl || a?.img;
             if (!media) continue;
             if (c.mediaEl && c.mediaEl.readyState < 2) continue;
-            ctx.drawImage(media, rect.cx - rect.w / 2, rect.cy - rect.h / 2, rect.w, rect.h);
+            ctx.save();
+            ctx.globalAlpha = tr.alpha;
+            ctx.drawImage(media, tr.cx - tr.w / 2, tr.cy - tr.h / 2, tr.w, tr.h);
+            ctx.restore();
         }
 
-        if (exporting) return;
+        if (exporting || document.fullscreenElement === el.stage) return;
 
         if (canvasDrag?.mode === 'move') {
             const sc = selectedClip();
@@ -650,7 +676,6 @@ export async function render(root, App) {
         el.paneMedia.hidden = tab !== 'media';
         el.paneAnim.hidden = tab !== 'anim';
         el.paneVoice.hidden = tab !== 'voice';
-        el.tabHint.textContent = tab === 'voice' ? 'Piper TTS' : 'Click to add';
         if (tab === 'voice' && !piperCatalogLoaded) loadPiperVoices();
     }
 
@@ -666,7 +691,7 @@ export async function render(root, App) {
         el.start.disabled = off;
         el.dur.disabled = off;
         el.del.disabled = off;
-        [el.scale, el.x, el.y, el.fit, el.zoomBtn, el.front, el.back].forEach(n => { n.disabled = off || !vis; });
+        [el.scale, el.x, el.y, el.trans, el.fit, el.zoomBtn, el.front, el.back].forEach(n => { n.disabled = off || !vis; });
         el.mute.disabled = off || (kind !== 'video' && kind !== 'audio');
 
         if (c) {
@@ -675,6 +700,7 @@ export async function render(root, App) {
             el.scale.value = vis ? Math.round(c.scale * 100) : '';
             el.x.value = vis ? Math.round(c.x * 100) : '';
             el.y.value = vis ? Math.round(c.y * 100) : '';
+            el.trans.value = vis ? (c.trans || '') : '';
             el.mute.textContent = c.muted ? 'Unmute' : 'Mute';
             el.mute.classList.toggle('btn-primary', c.muted);
             el.mute.classList.toggle('btn-outline', !c.muted);
@@ -682,6 +708,7 @@ export async function render(root, App) {
             el.zoomBtn.classList.toggle('btn-outline', !c.zoom);
         } else {
             [el.start, el.dur, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
+            el.trans.value = '';
             el.mute.textContent = 'Mute';
             el.mute.classList.remove('btn-primary'); el.mute.classList.add('btn-outline');
             el.zoomBtn.classList.remove('btn-primary'); el.zoomBtn.classList.add('btn-outline');
@@ -710,6 +737,7 @@ export async function render(root, App) {
         el.play.textContent = playing ? 'Pause' : 'Play';
         el.play.disabled = exporting || generatingTts || !clips.length;
         el.stop.disabled = exporting || generatingTts || !clips.length;
+        el.fs.disabled = exporting;
         el.exportBtn.textContent = exporting ? 'Cancel' : 'Render MP4';
         el.exportBtn.className = 'btn btn-sm ' + (exporting ? 'btn-danger' : 'btn-primary');
         el.exportBtn.disabled = generatingTts || (!clips.length && !exporting);
@@ -722,9 +750,11 @@ export async function render(root, App) {
         }
         el.assets.innerHTML = assets.map(a => {
             const icon = a.kind === 'video' ? '▶' : a.kind === 'audio' ? '♪' : '◼';
-            return `<div class="file-item" data-asset="${a.id}" title="Click to add ${esc(a.name)} to timeline">` +
-                `<span style="color:var(--teal-700);font-weight:700;margin-right:4px">${icon}</span>` +
-                `${esc(a.name)} <span style="opacity:.65">(${a.duration.toFixed(1)}s)</span></div>`;
+            return `<div class="file-item" data-asset="${a.id}" style="display:flex;align-items:center;gap:6px" title="Click to add ${esc(a.name)} to timeline">` +
+                `<span style="color:var(--teal-700);font-weight:700;flex-shrink:0">${icon}</span>` +
+                `<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(a.name)} <span style="opacity:.65">(${a.duration.toFixed(1)}s)</span></span>` +
+                `<button type="button" data-del-asset="${a.id}" title="Remove media" style="border:0;background:none;color:var(--text-muted);cursor:pointer;font-size:1rem;line-height:1;padding:0 2px;flex-shrink:0">&times;</button>` +
+                `</div>`;
         }).join('');
     }
 
@@ -757,13 +787,13 @@ export async function render(root, App) {
                 const bg = sel ? 'var(--teal-900)' : kind === 'video' ? 'var(--teal-100)' : kind === 'audio' ? '#E4F7F6' : kind === 'anim' ? 'var(--surface-in)' : '#FDF3DC';
                 const bd = sel ? 'var(--amber)' : kind === 'image' ? 'var(--amber)' : kind === 'anim' ? 'var(--teal-900)' : 'var(--teal-700)';
                 const fg = sel ? '#fff' : 'var(--ink)';
-                const prefix = kind === 'audio' ? '♪ ' : kind === 'anim' ? '✦ ' : '';
+                const prefix = kind === 'audio' ? '♪ ' : '';
                 const label = kind === 'anim' ? c.animName : (a?.name || 'Clip');
-                const zMark = c.zoom ? ' 🔍' : '';
+                const badges = (c.trans ? ' ⇄' : '') + (c.zoom ? ' 🔍' : '');
                 return `<div style="position:relative;height:26px">` +
                     `<div data-clip="${c.id}" style="position:absolute;left:${left}px;width:${w}px;height:26px;background:${bg};border:1.5px solid ${bd};border-radius:5px;color:${fg};font-size:.75rem;font-weight:600;display:flex;align-items:center;padding:0 8px;cursor:grab;overflow:hidden;white-space:nowrap">` +
                     `<span data-trim="l" style="position:absolute;left:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
-                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s)${zMark}</span>` +
+                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s)${badges}</span>` +
                     `<span data-trim="r" style="position:absolute;right:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
                     `</div></div>`;
             }).join('');
@@ -779,7 +809,7 @@ export async function render(root, App) {
         updatePlayheadUI();
     }
 
-    // ── Adding media, animations & timeline clips ────────────────────────
+    // ── Adding/removing media, animations & timeline clips ───────────────
     function loadAssetFile(file) {
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(file);
@@ -825,6 +855,7 @@ export async function render(root, App) {
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
             x: 0.5, y: 0.5,
             scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
+            trans: '',
             layer: maxLayer + 1,
             muted: false,
             zoom: null,
@@ -845,12 +876,27 @@ export async function render(root, App) {
         seekTo(clip.start);
     }
 
+    function removeAsset(id) {
+        const idx = assets.findIndex(a => a.id === id);
+        if (idx < 0) return;
+        const [removed] = assets.splice(idx, 1);
+        for (const c of clips) {
+            if (c.assetId === id && c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; }
+        }
+        clips = clips.filter(c => c.assetId !== id);
+        if (selectedId && !clips.some(c => c.id === selectedId)) selectedId = null;
+        URL.revokeObjectURL(removed.url);
+        renderAssets();
+        renderTimeline();
+        drawCanvas();
+    }
+
     function addAnimClip(spec) {
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
         const clip = {
             id: uid('c'), kind: 'anim', animType: spec.type, animName: spec.name, paramsText: spec.params,
             start: snapT(currentTime), duration: spec.duration,
-            x: 0.5, y: 0.5, scale: 1, layer: maxLayer + 1,
+            x: 0.5, y: 0.5, scale: 1, trans: '', layer: maxLayer + 1,
             muted: false, zoom: null, mediaEl: null, audioNode: null
         };
         clips.push(clip);
@@ -870,8 +916,11 @@ export async function render(root, App) {
         renderAssets();
     };
     el.assets.onclick = e => {
+        if (exporting) return;
+        const delBtn = e.target.closest('[data-del-asset]');
+        if (delBtn) { removeAsset(delBtn.dataset.delAsset); return; }
         const item = e.target.closest('[data-asset]');
-        if (!item || exporting) return;
+        if (!item) return;
         const a = assets.find(x => x.id === item.dataset.asset);
         if (a) addClipFromAsset(a);
     };
@@ -893,7 +942,7 @@ export async function render(root, App) {
     };
 
     el.canvas.addEventListener('pointerdown', e => {
-        if (e.button !== 0 || exporting || playing) return;
+        if (e.button !== 0 || exporting || playing || document.fullscreenElement === el.stage) return;
         const pt = toCanvasPt(e);
         const sel = selectedClip();
         if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
@@ -1011,7 +1060,7 @@ export async function render(root, App) {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
 
-    // ── Inspector, tabs & toolbar controls ───────────────────────────────
+    // ── Inspector, tabs, fullscreen & toolbar controls ───────────────────
     root.addEventListener('click', e => {
         const tBtn = e.target.closest('[data-tab]');
         if (tBtn) setSideTab(tBtn.dataset.tab);
@@ -1043,6 +1092,7 @@ export async function render(root, App) {
     };
     el.x.onchange = () => { const c = selectedClip(); if (c) { c.x = (parseFloat(el.x.value) || 0) / 100; drawCanvas(); } };
     el.y.onchange = () => { const c = selectedClip(); if (c) { c.y = (parseFloat(el.y.value) || 0) / 100; drawCanvas(); } };
+    el.trans.onchange = () => { const c = selectedClip(); if (c) { c.trans = el.trans.value; renderTimeline(); drawCanvas(); } };
     el.fit.onclick = () => { const c = selectedClip(); if (c) { c.x = 0.5; c.y = 0.5; c.scale = 1; syncInspector(); drawCanvas(); } };
     el.mute.onclick = () => { const c = selectedClip(); if (c) { c.muted = !c.muted; syncInspector(); syncAllMedia(playing); } };
 
@@ -1086,6 +1136,18 @@ export async function render(root, App) {
         renderTimeline(); drawCanvas();
     }
     el.del.onclick = deleteClip;
+
+    const onFsChange = () => {
+        const isFs = document.fullscreenElement === el.stage;
+        el.stage.style.background = isFs ? '#000' : 'var(--surface-card)';
+        el.fs.textContent = isFs ? 'Exit Full' : 'Fullscreen';
+        drawCanvas();
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    el.fs.onclick = () => {
+        if (document.fullscreenElement === el.stage) document.exitFullscreen?.();
+        else el.stage.requestFullscreen?.().catch(() => {});
+    };
 
     // ── Playback & 1080p MP4 rendering ───────────────────────────────────
     function pause() {
@@ -1289,8 +1351,10 @@ export async function render(root, App) {
     cleanupWork = async () => {
         exporting = false;
         if (playing) pause();
+        if (document.fullscreenElement === el.stage) document.exitFullscreen?.().catch(() => {});
         if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
         document.removeEventListener('keydown', onKey);
+        document.removeEventListener('fullscreenchange', onFsChange);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);

@@ -3,13 +3,27 @@ export const meta = { title: 'Video Studio' };
 /* ─────────────────────────────────────────────────────────────────────────
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
    Supports images, videos, audio tracks, proportional canvas layout,
-   smooth zoom highlights, timed voiceover (EN/ES/DE/PL), and 1080p MP4 export.
+   smooth zoom highlights, Piper neural TTS voiceover (EN/ES/DE/PL), and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
 const W = 1920, H = 1080;
 const PX_PER_SEC = 48;
 const BITRATE = 14_000_000;
+const PIPER_URL = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm';
 const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
+
+const DEFAULT_VOICES = [
+    { key: 'en_US-hfc_female-medium',  label: 'English (US) · hfc_female (medium)' },
+    { key: 'en_US-hfc_male-medium',    label: 'English (US) · hfc_male (medium)' },
+    { key: 'en_US-libritts_r-medium',  label: 'English (US) · libritts_r (medium)' },
+    { key: 'en_GB-alba-medium',        label: 'English (UK) · alba (medium)' },
+    { key: 'es_ES-davefx-medium',      label: 'Español (ES) · davefx (medium)' },
+    { key: 'es_MX-claude-high',        label: 'Español (MX) · claude (high)' },
+    { key: 'de_DE-thorsten-high',      label: 'Deutsch · thorsten (high)' },
+    { key: 'de_DE-thorsten-medium',    label: 'Deutsch · thorsten (medium)' },
+    { key: 'pl_PL-gosia-medium',       label: 'Polski · gosia (medium)' },
+    { key: 'pl_PL-darkman-medium',     label: 'Polski · darkman (medium)' }
+];
 
 const snapT = t => Math.max(0, Math.round(t * 10) / 10);
 const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
@@ -33,6 +47,9 @@ function parseTtsScript(raw) {
     cues.sort((a, b) => a.time - b.time);
     return cues;
 }
+
+let piperMod = null;
+const getPiper = () => piperMod ??= import(PIPER_URL);
 
 let cleanupWork = null;
 export async function unmount() {
@@ -94,11 +111,11 @@ export async function render(root, App) {
                 </div>
             </div>
 
-            <div style="flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr;gap:12px">
+            <div style="flex:1;min-height:0;display:grid;grid-template-columns:250px 1fr;gap:12px">
                 <div class="file-panel" style="min-height:0">
                     <div class="panel-actions" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                         <div class="seg" style="height:26px">
-                            <button type="button" data-tab="media" class="on" style="padding:0 10px;font-size:.7rem">Media</button><button type="button" data-tab="voice" style="padding:0 10px;font-size:.7rem">Voice (TTS)</button>
+                            <button type="button" data-tab="media" class="on" style="padding:0 10px;font-size:.7rem">Media</button><button type="button" data-tab="voice" style="padding:0 10px;font-size:.7rem">Voice (Piper)</button>
                         </div>
                         <span class="hint" id="ve-tab-hint" style="font-size:.6875rem">Click to add</span>
                     </div>
@@ -112,13 +129,18 @@ export async function render(root, App) {
                     </div>
 
                     <div id="ve-pane-voice" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px" hidden>
-                        <select id="ve-tts-voice" class="input" style="height:30px;font-size:.75rem;padding:0 6px" title="English, Spanish, German, Polish voices"></select>
-                        <label class="hint" style="display:flex;align-items:center;justify-content:space-between;font-size:.75rem">
-                            <span>Speed</span>
-                            <input type="number" id="ve-tts-rate" class="input" value="1" min="0.5" max="2" step="0.1" style="width:68px;height:28px;padding:0 6px;font-size:.75rem">
-                        </label>
+                        <select id="ve-tts-voice" class="input" style="height:30px;font-size:.75rem;padding:0 6px" title="Piper neural voice (EN/ES/DE/PL)">
+                            ${DEFAULT_VOICES.map(v => `<option value="${v.key}">${esc(v.label)}</option>`).join('')}
+                        </select>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                            <label class="hint" style="display:flex;align-items:center;gap:6px;font-size:.75rem">
+                                <span>Speed</span>
+                                <input type="number" id="ve-tts-rate" class="input" value="1" min="0.5" max="2" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem">
+                            </label>
+                            <button type="button" class="btn btn-outline btn-sm" id="ve-tts-gen" style="height:28px" title="Pre-generate voice audio">Generate</button>
+                        </div>
                         <textarea id="ve-tts-script" class="editor-textarea" style="padding:10px;font-size:.75rem;line-height:1.45" spellcheck="false" placeholder="00:00 Welcome to the guide&#10;00:04.5 Click Settings here&#10;00:09 Save and close"></textarea>
-                        <div class="hint" style="font-size:.6875rem;line-height:1.3">Format: <code>MM:SS Text</code> per line. Plays at each timestamp; share system audio on render to record TTS.</div>
+                        <div class="hint" style="font-size:.6875rem;line-height:1.3">Format: <code>MM:SS Text</code>. First use downloads the chosen voice (~50 MB) and caches it offline in your browser.</div>
                     </div>
                 </div>
 
@@ -154,7 +176,7 @@ export async function render(root, App) {
         zoomBar: $('#ve-zoom-bar'), zStart: $('#ve-z-start'), zDur: $('#ve-z-dur'), zScale: $('#ve-z-scale'), zX: $('#ve-z-x'), zY: $('#ve-z-y'),
         paneMedia: $('#ve-pane-media'), paneVoice: $('#ve-pane-voice'), tabHint: $('#ve-tab-hint'),
         assets: $('#ve-assets'), addMedia: $('#ve-add-media'), fileIn: $('#ve-file-in'),
-        ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsScript: $('#ve-tts-script'),
+        ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsGen: $('#ve-tts-gen'), ttsScript: $('#ve-tts-script'),
         canvas: $('#ve-canvas'), time: $('#ve-time'),
         tlScroll: $('#ve-tl-scroll'), tlInner: $('#ve-tl-inner'), ruler: $('#ve-ruler'), tracks: $('#ve-tracks'), playhead: $('#ve-playhead')
     };
@@ -166,17 +188,29 @@ export async function render(root, App) {
     let clips = [];      // { id, assetId, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
-    let playing = false, exporting = false, rafId = 0, playOrigin = 0;
+    let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
     let canvasDrag = null, tlDrag = null;
     let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
-    let ttsVoices = [], ttsCues = [], spokenCues = new Set();
+
+    let ttsCues = [];
+    let ttsPlayers = [];   // { start, duration, isTts: true, muted: false, mediaEl, audioNode }
+    const wavCache = new Map();   // `${voiceId}::${text}` -> { url, duration }
+    let piperCatalogLoaded = false;
 
     const assetOf = c => assets.find(a => a.id === c.assetId);
     const selectedClip = () => clips.find(c => c.id === selectedId) || null;
     const isVisual = c => { const k = assetOf(c)?.kind; return k === 'image' || k === 'video'; };
+    const ttsRateVal = () => Math.min(2, Math.max(0.5, parseFloat(el.ttsRate.value) || 1));
+
     const contentEnd = () => {
         const clipMax = clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
-        const ttsMax = ttsCues.reduce((m, q) => Math.max(m, q.time + Math.max(2, q.text.length * 0.08)), 0);
+        const rate = ttsRateVal();
+        const vid = el.ttsVoice.value;
+        const ttsMax = ttsCues.reduce((m, q) => {
+            const wav = wavCache.get(`${vid}::${q.text}`);
+            const dur = wav ? wav.duration / rate : Math.max(2, q.text.length * 0.08);
+            return Math.max(m, q.time + dur);
+        }, 0);
         return Math.max(clipMax, clips.length ? ttsMax : 0);
     };
     const timelineEnd = () => Math.max(15, Math.ceil(contentEnd() + 3));
@@ -208,40 +242,107 @@ export async function render(root, App) {
         return { cx, cy, w, h };
     }
 
-    // ── TTS voices (English, Spanish, German, Polish only) ───────────────
-    function loadVoices() {
-        if (!window.speechSynthesis) return;
-        const prevName = ttsVoices[parseInt(el.ttsVoice.value, 10)]?.name;
-        ttsVoices = speechSynthesis.getVoices()
-            .filter(v => ALLOWED_LANG.test(v.lang))
-            .sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
-        el.ttsVoice.innerHTML = ttsVoices.length
-            ? ttsVoices.map((v, i) => `<option value="${i}">${esc(v.name)} (${esc(v.lang)})</option>`).join('')
-            : '<option value="">No EN/ES/DE/PL voice found</option>';
-        if (prevName) {
-            const idx = ttsVoices.findIndex(v => v.name === prevName);
-            if (idx >= 0) el.ttsVoice.value = String(idx);
-        }
+    // ── Piper neural TTS (EN/ES/DE/PL) ───────────────────────────────────
+    async function loadPiperVoices() {
+        try {
+            const tts = await getPiper();
+            const [rawVoices, stored] = await Promise.all([tts.voices(), tts.stored().catch(() => [])]);
+            const list = Array.isArray(rawVoices) ? rawVoices : Object.values(rawVoices || {});
+            const storedSet = new Set(stored || []);
+            const filtered = list
+                .filter(v => ALLOWED_LANG.test(v.language?.code || v.key || ''))
+                .sort((a, b) => (a.language?.code || a.key).localeCompare(b.language?.code || b.key) || (a.name || a.key).localeCompare(b.name || b.key));
+            if (!filtered.length || !root.isConnected) return;
+            const prev = el.ttsVoice.value;
+            el.ttsVoice.innerHTML = filtered.map(v => {
+                const lang = v.language?.name_native || v.language?.code || '';
+                const mark = storedSet.has(v.key) ? '✓ ' : '';
+                return `<option value="${esc(v.key)}">${mark}${esc(lang)} · ${esc(v.name || v.key)} (${esc(v.quality || '')})</option>`;
+            }).join('');
+            if (filtered.some(v => v.key === prev)) el.ttsVoice.value = prev;
+            piperCatalogLoaded = true;
+        } catch { /* keep default curated list if offline before first download */ }
     }
-    window.speechSynthesis?.addEventListener?.('voiceschanged', loadVoices);
-    loadVoices();
 
-    function triggerTtsAt(t) {
-        if (!window.speechSynthesis || !ttsCues.length) return;
-        const voice = ttsVoices[parseInt(el.ttsVoice.value, 10)] || null;
-        const rate = Math.min(2, Math.max(0.5, parseFloat(el.ttsRate.value) || 1));
-        ttsCues.forEach((cue, idx) => {
-            if (!spokenCues.has(idx) && t >= cue.time && t < cue.time + 0.6) {
-                spokenCues.add(idx);
-                const u = new SpeechSynthesisUtterance(cue.text);
-                if (voice) { u.voice = voice; u.lang = voice.lang; }
-                u.rate = rate;
-                speechSynthesis.speak(u);
-            }
+    function audioMetaDuration(url) {
+        return new Promise((res, rej) => {
+            const a = new Audio();
+            a.preload = 'metadata';
+            a.onloadedmetadata = () => res(Math.max(0.2, Number.isFinite(a.duration) ? a.duration : 2));
+            a.onerror = () => rej(new Error('Invalid WAV audio'));
+            a.src = url;
         });
     }
 
-    // ── Audio graph (for video + audio clips during preview & MP4 export) ─
+    function disposeTtsPlayers() {
+        for (const p of ttsPlayers) {
+            p.mediaEl?.pause();
+            if (p.mediaEl) p.mediaEl.src = '';
+            try { p.audioNode?.gain.disconnect(); } catch {}
+        }
+        ttsPlayers = [];
+    }
+
+    async function rebuildTtsPlayers() {
+        disposeTtsPlayers();
+        const vid = el.ttsVoice.value;
+        const rate = ttsRateVal();
+        for (const cue of ttsCues) {
+            const cached = wavCache.get(`${vid}::${cue.text}`);
+            if (!cached) continue;
+            const a = new Audio();
+            a.preload = 'auto';
+            a.src = cached.url;
+            const player = { start: cue.time, duration: cached.duration / rate, isTts: true, muted: false, mediaEl: a, audioNode: null };
+            bindClipAudio(player);
+            ttsPlayers.push(player);
+        }
+    }
+
+    async function prepareTtsAudio() {
+        if (!ttsCues.length) { disposeTtsPlayers(); return true; }
+        const vid = el.ttsVoice.value;
+        const missing = ttsCues.filter(q => !wavCache.has(`${vid}::${q.text}`));
+        if (!missing.length) { await rebuildTtsPlayers(); return true; }
+
+        generatingTts = true;
+        syncInspector();
+        try {
+            const tts = await getPiper();
+            const stored = await tts.stored().catch(() => []);
+            if (!stored.includes(vid)) {
+                await tts.download(vid, p => {
+                    if (!root.isConnected) return;
+                    const pct = p.total ? Math.round((p.loaded / p.total) * 100) : 0;
+                    el.status.textContent = `Downloading voice ${pct}%`;
+                });
+            }
+            for (let i = 0; i < missing.length; i++) {
+                if (!root.isConnected) return false;
+                const q = missing[i];
+                const key = `${vid}::${q.text}`;
+                if (wavCache.has(key)) continue;
+                el.status.textContent = `Voice ${i + 1}/${missing.length}…`;
+                const wavBlob = await tts.predict({ text: q.text, voiceId: vid });
+                const url = URL.createObjectURL(wavBlob);
+                const duration = await audioMetaDuration(url);
+                wavCache.set(key, { url, duration });
+            }
+            await rebuildTtsPlayers();
+            loadPiperVoices();
+            updatePlayheadUI();
+            return true;
+        } catch (e) {
+            toast('Piper TTS failed: ' + (e.message || e), true);
+            return false;
+        } finally {
+            generatingTts = false;
+            if (!exporting) el.status.textContent = '';
+            syncInspector();
+        }
+    }
+
+    // ── Audio graph (for video, audio clips, and Piper WAV cues) ─────────
     function ensureAudio() {
         if (audioCtx) return;
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -266,14 +367,17 @@ export async function render(root, App) {
     function syncMediaEl(c, t, shouldPlay) {
         const m = c.mediaEl;
         if (!m) return;
-        const active = t >= c.start && t < c.start + c.duration;
+        const rate = c.isTts ? ttsRateVal() : 1;
+        const dur = c.isTts ? ((m.duration || c.duration * rate) / rate) : c.duration;
+        const active = t >= c.start && t < c.start + dur;
         if (c.audioNode) c.audioNode.gain.gain.value = (active && !c.muted) ? 1 : 0;
         m.muted = c.audioNode ? false : c.muted;
+        if (m.playbackRate !== rate) m.playbackRate = rate;
         if (!active) {
             if (!m.paused) m.pause();
             return;
         }
-        const target = Math.min(Math.max(0, t - c.start), Math.max(0, (m.duration || c.duration) - 0.05));
+        const target = Math.min(Math.max(0, (t - c.start) * rate), Math.max(0, (m.duration || dur * rate) - 0.05));
         if (shouldPlay) {
             if (m.paused) {
                 if (Math.abs(m.currentTime - target) > 0.12) m.currentTime = target;
@@ -289,6 +393,7 @@ export async function render(root, App) {
 
     function syncAllMedia(shouldPlay) {
         for (const c of clips) syncMediaEl(c, currentTime, shouldPlay);
+        for (const p of ttsPlayers) syncMediaEl(p, currentTime, shouldPlay);
     }
 
     // ── Canvas drawing (preview + export share exact same renderer) ──────
@@ -400,12 +505,13 @@ export async function render(root, App) {
             el.zY.value = Math.round(c.zoom.y * 100);
         }
 
+        el.ttsGen.disabled = generatingTts || exporting || !ttsCues.length;
         el.play.textContent = playing ? 'Pause' : 'Play';
-        el.play.disabled = exporting || !clips.length;
-        el.stop.disabled = exporting || !clips.length;
+        el.play.disabled = exporting || generatingTts || !clips.length;
+        el.stop.disabled = exporting || generatingTts || !clips.length;
         el.exportBtn.textContent = exporting ? 'Cancel' : 'Render MP4';
         el.exportBtn.className = 'btn btn-sm ' + (exporting ? 'btn-danger' : 'btn-primary');
-        el.exportBtn.disabled = !clips.length && !exporting;
+        el.exportBtn.disabled = generatingTts || (!clips.length && !exporting);
     }
 
     function renderAssets() {
@@ -466,8 +572,6 @@ export async function render(root, App) {
 
     function seekTo(t) {
         currentTime = Math.max(0, t);
-        spokenCues.clear();
-        window.speechSynthesis?.cancel();
         syncAllMedia(false);
         drawCanvas();
         updatePlayheadUI();
@@ -687,12 +791,20 @@ export async function render(root, App) {
         root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
         el.paneMedia.hidden = tab !== 'media';
         el.paneVoice.hidden = tab !== 'voice';
-        el.tabHint.textContent = tab === 'media' ? 'Click to add' : 'Timed script';
+        el.tabHint.textContent = tab === 'media' ? 'Click to add' : 'Piper TTS';
+        if (tab === 'voice' && !piperCatalogLoaded) loadPiperVoices();
     });
 
     el.ttsScript.oninput = () => {
         ttsCues = parseTtsScript(el.ttsScript.value);
         renderTimeline();
+    };
+    el.ttsRate.onchange = () => updatePlayheadUI();
+    el.ttsVoice.onchange = () => { disposeTtsPlayers(); updatePlayheadUI(); };
+    el.ttsGen.onclick = async () => {
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (await prepareTtsAudio()) toast('Voice audio ready.');
     };
 
     el.start.onchange = () => { const c = selectedClip(); if (c) { c.start = snapT(parseFloat(el.start.value) || 0); renderTimeline(); seekTo(c.start); } };
@@ -757,22 +869,21 @@ export async function render(root, App) {
     function pause() {
         playing = false;
         cancelAnimationFrame(rafId);
-        window.speechSynthesis?.cancel();
         syncAllMedia(false);
         syncInspector();
         drawCanvas();
     }
 
-    function play() {
-        if (playing || exporting || !clips.length) return;
+    async function play() {
+        if (playing || exporting || generatingTts || !clips.length) return;
         ensureAudio();
-        if (audioCtx?.state === 'suspended') audioCtx.resume().catch(() => {});
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (ttsCues.length && !(await prepareTtsAudio())) return;
         for (const c of clips) bindClipAudio(c);
+        for (const p of ttsPlayers) bindClipAudio(p);
         if (speakerGain) speakerGain.gain.value = 1;
 
         if (currentTime >= contentEnd()) currentTime = 0;
-        spokenCues.clear();
-        window.speechSynthesis?.cancel();
         playing = true;
         playOrigin = performance.now() - currentTime * 1000;
         syncInspector();
@@ -787,7 +898,6 @@ export async function render(root, App) {
                 return;
             }
             syncAllMedia(true);
-            triggerTtsAt(currentTime);
             drawCanvas();
             updatePlayheadUI();
             rafId = requestAnimationFrame(loop);
@@ -810,36 +920,19 @@ export async function render(root, App) {
         if (exporting) {
             exporting = false;
             cancelAnimationFrame(rafId);
-            window.speechSynthesis?.cancel();
             if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
             return;
         }
-        const total = contentEnd();
-        if (total <= 0) return toast('Add at least one clip to the timeline first.', true);
+        if (generatingTts) return;
+        if (!clips.length) return toast('Add at least one clip to the timeline first.', true);
         if (playing) pause();
 
-        let sysStream = null, sysSrc = null;
-        if (ttsCues.length > 0 && navigator.mediaDevices?.getDisplayMedia) {
-            toast('To capture TTS voiceover, choose "Entire screen" and tick "Also share system audio".');
-            try {
-                sysStream = await navigator.mediaDevices.getDisplayMedia({
-                    video: true, systemAudio: 'include',
-                    audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-                });
-                sysStream.getVideoTracks().forEach(t => { t.stop(); sysStream.removeTrack(t); });
-                if (!sysStream.getAudioTracks().length) {
-                    sysStream.getTracks().forEach(t => t.stop());
-                    sysStream = null;
-                    toast('System audio was not shared — rendering without TTS voiceover.', true);
-                }
-            } catch {
-                sysStream = null;
-                toast('System audio skipped — rendering without TTS voiceover.', true);
-            }
-        }
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (ttsCues.length && !(await prepareTtsAudio())) return;
 
-        const hasMediaAudio = clips.some(c => (assetOf(c)?.kind === 'video' || assetOf(c)?.kind === 'audio') && !c.muted);
-        const hasAudio = hasMediaAudio || !!sysStream;
+        const total = contentEnd();
+        const hasAudio = clips.some(c => (assetOf(c)?.kind === 'video' || assetOf(c)?.kind === 'audio') && !c.muted) || ttsPlayers.length > 0;
         const candidates = hasAudio
             ? [
                 'video/mp4;codecs=avc1.64002A,mp4a.40.2',
@@ -865,25 +958,21 @@ export async function render(root, App) {
 
         exporting = true;
         currentTime = 0;
-        spokenCues.clear();
-        window.speechSynthesis?.cancel();
         syncInspector();
         el.status.textContent = 'Preparing…';
 
         let canvasStream = null;
         try {
             if (hasAudio) {
-                ensureAudio();
-                if (audioCtx?.state === 'suspended') await audioCtx.resume();
                 exportDest = audioCtx.createMediaStreamDestination();
                 if (speakerGain) speakerGain.gain.value = 0;
                 for (const c of clips) {
                     bindClipAudio(c);
                     if (c.audioNode) c.audioNode.gain.connect(exportDest);
                 }
-                if (sysStream) {
-                    sysSrc = audioCtx.createMediaStreamSource(sysStream);
-                    sysSrc.connect(exportDest);
+                for (const p of ttsPlayers) {
+                    bindClipAudio(p);
+                    if (p.audioNode) p.audioNode.gain.connect(exportDest);
                 }
             }
 
@@ -909,7 +998,6 @@ export async function render(root, App) {
                     currentTime = (now - t0) / 1000;
                     if (currentTime >= total) return resolve(true);
                     syncAllMedia(true);
-                    if (sysStream) triggerTtsAt(currentTime);
                     drawCanvas();
                     updatePlayheadUI();
                     el.status.textContent = `Rendering ${Math.min(99, Math.round((currentTime / total) * 100))}%`;
@@ -917,8 +1005,8 @@ export async function render(root, App) {
                 };
                 rafId = requestAnimationFrame(step);
             }).then(completed => {
-                window.speechSynthesis?.cancel();
                 for (const c of clips) c.mediaEl?.pause();
+                for (const p of ttsPlayers) p.mediaEl?.pause();
                 if (rec.state !== 'inactive') rec.stop();
                 return done.then(() => completed);
             }).then(completed => {
@@ -934,12 +1022,10 @@ export async function render(root, App) {
         } finally {
             exporting = false;
             activeRecorder = null;
-            window.speechSynthesis?.cancel();
             canvasStream?.getTracks().forEach(t => t.stop());
-            sysStream?.getTracks().forEach(t => t.stop());
-            try { sysSrc?.disconnect(); } catch {}
             if (exportDest) {
                 for (const c of clips) { try { c.audioNode?.gain.disconnect(exportDest); } catch {} }
+                for (const p of ttsPlayers) { try { p.audioNode?.gain.disconnect(exportDest); } catch {} }
                 exportDest = null;
             }
             if (speakerGain) speakerGain.gain.value = 1;
@@ -981,15 +1067,16 @@ export async function render(root, App) {
     cleanupWork = async () => {
         exporting = false;
         if (playing) pause();
-        window.speechSynthesis?.cancel();
-        window.speechSynthesis?.removeEventListener?.('voiceschanged', loadVoices);
         if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
+        disposeTtsPlayers();
         for (const c of clips) { if (c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; } }
         for (const a of assets) URL.revokeObjectURL(a.url);
+        for (const w of wavCache.values()) URL.revokeObjectURL(w.url);
+        wavCache.clear();
         try { await audioCtx?.close(); } catch {}
     };
 

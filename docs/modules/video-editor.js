@@ -13,6 +13,9 @@ const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
 const PIPER_URL = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm';
 const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
 
+const ICON_EXPAND = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+const ICON_COMPRESS = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg>';
+
 const DEFAULT_VOICES = [
     { key: 'en_US-hfc_female-medium',  label: 'English (US) · hfc_female (medium)' },
     { key: 'en_US-hfc_male-medium',    label: 'English (US) · hfc_male (medium)' },
@@ -30,8 +33,8 @@ const ANIMS = [
     {
         type: 'zoom',
         name: 'Screen Zoom',
-        duration: 3,
-        params: 'zoom: 200\nx: 50\ny: 50\nspeed: 0.5'
+        duration: 1.5,
+        params: 'zoom: 200\nx: 960\ny: 540\nspeed: 0.4'
     },
     {
         type: 'border',
@@ -67,16 +70,16 @@ const ANIMS = [
         type: 'title',
         name: 'Title',
         duration: 5,
-        x: 0.26,
-        y: 0.86,
+        x: 500,
+        y: 929,
         params: 'title: Step 1 · Project Setup\nsubtitle: Configure your working directory\nbg: #005A5A\naccent: #E1A01E\ncolor: #FFFFFF\nspeed: 0.5'
     },
     {
         type: 'captions',
         name: 'Captions (TTS)',
         duration: 15,
-        x: 0.5,
-        y: 0.89,
+        x: 960,
+        y: 960,
         params: 'bg: rgba(1,45,44,0.86)\ncolor: #FFFFFF\nsize: 38\nradius: 12\nmaxw: 1400'
     }
 ];
@@ -185,7 +188,7 @@ export async function render(root, App) {
                     <span class="banner-status" id="ve-status"></span>
                     <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview">Play</button>
                     <button class="btn btn-outline btn-sm" id="ve-stop" title="Stop and rewind to 0s">Stop</button>
-                    <button class="btn btn-outline btn-sm" id="ve-fs" title="Preview in fullscreen">Fullscreen</button>
+                    <button type="button" class="btn-icon" id="ve-fs" title="Fullscreen preview">${ICON_EXPAND}</button>
                     <button class="btn btn-primary btn-sm" id="ve-export" title="Render and download 1080p MP4">Render MP4</button>
                 </div>
             </div>
@@ -196,8 +199,8 @@ export async function render(root, App) {
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X% <input type="number" id="ve-x" class="input" min="-50" max="150" step="1" style="width:54px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y% <input type="number" id="ve-y" class="input" min="-50" max="150" step="1" style="width:54px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X <input type="number" id="ve-x" class="input" min="-960" max="2880" step="10" style="width:66px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y <input type="number" id="ve-y" class="input" min="-540" max="1620" step="10" style="width:66px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Trans <select id="ve-trans" class="input" style="width:auto;height:28px;padding:0 6px;font-size:.75rem" disabled>${TRANSITIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
                 </div>
                 <div class="toolbar-sep"></div>
@@ -330,18 +333,19 @@ export async function render(root, App) {
     function parseZoom(c) {
         const p = parseParams(c.paramsText);
         const scale = Math.max(1.05, Math.min(4, num(p.zoom, 200) / 100));
-        const x = Math.min(1, Math.max(0, num(p.x, 50) / 100));
-        const y = Math.min(1, Math.max(0, num(p.y, 50) / 100));
-        const speed = Math.max(0.05, num(p.speed, 0.5));
+        const x = Math.min(W, Math.max(0, num(p.x, W / 2)));
+        const y = Math.min(H, Math.max(0, num(p.y, H / 2)));
+        const speed = Math.max(0.05, num(p.speed, 0.4));
         return { scale, x, y, speed };
     }
 
     function zoomBoxRect(c) {
         const z = parseZoom(c);
         const w = W / z.scale, h = H / z.scale;
-        return { cx: z.x * W, cy: z.y * H, w, h, z };
+        return { cx: z.x, cy: z.y, w, h, z };
     }
 
+    // Linear viewport interpolation ensures smooth straight-line zoom directly to the target without hitting one border early
     function screenZoomAt(c, t) {
         const lt = t - c.start;
         if (lt < 0 || lt > c.duration) return null;
@@ -352,10 +356,12 @@ export async function render(root, App) {
             if (lt < ramp) k = ease(lt / ramp);
             else if (lt > c.duration - ramp) k = ease((c.duration - lt) / ramp);
         }
-        const m = 1 + (z.scale - 1) * k;
-        const tx = Math.min(W - W / (2 * m), Math.max(W / (2 * m), z.x * W));
-        const ty = Math.min(H - H / (2 * m), Math.max(H / (2 * m), z.y * H));
-        return { ...z, k, m, tx, ty };
+        const vw1 = W / z.scale, vh1 = H / z.scale;
+        const vx1 = Math.min(W - vw1, Math.max(0, z.x - vw1 / 2));
+        const vy1 = Math.min(H - vh1, Math.max(0, z.y - vh1 / 2));
+        const vx = vx1 * k, vy = vy1 * k;
+        const vw = W + (vw1 - W) * k;
+        return { m: W / vw, vx, vy };
     }
 
     function measureAnim(c) {
@@ -583,7 +589,7 @@ export async function render(root, App) {
             baseW = Math.max(16, nw * base * c.scale);
             baseH = Math.max(16, nh * base * c.scale);
         }
-        return { cx: c.x * W, cy: c.y * H, w: baseW, h: baseH };
+        return { cx: c.x, cy: c.y, w: baseW, h: baseH };
     }
 
     function applyTransition(c, rect, t) {
@@ -789,9 +795,8 @@ export async function render(root, App) {
 
             ctx.save();
             if (zoomed) {
-                ctx.translate(W / 2, H / 2);
                 ctx.scale(zState.m, zState.m);
-                ctx.translate(-zState.tx, -zState.ty);
+                ctx.translate(-zState.vx, -zState.vy);
             }
             if (clipKind(c) === 'anim') {
                 drawAnimClip(c, tr, currentTime, tr.alpha);
@@ -815,8 +820,8 @@ export async function render(root, App) {
                 ctx.strokeStyle = 'rgba(80,193,193,0.75)';
                 ctx.lineWidth = 2;
                 ctx.setLineDash([6, 6]);
-                if (Math.abs(sc.x - 0.5) < 0.005) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
-                if (Math.abs(sc.y - 0.5) < 0.005) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); }
+                if (Math.abs(sc.x - W / 2) < 2) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
+                if (Math.abs(sc.y - H / 2) < 2) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); }
                 ctx.restore();
             }
         }
@@ -897,8 +902,8 @@ export async function render(root, App) {
             el.start.value = c.start.toFixed(1);
             el.dur.value = c.duration.toFixed(1);
             el.scale.value = boxVis ? Math.round(c.scale * 100) : '';
-            el.x.value = boxVis ? Math.round(c.x * 100) : '';
-            el.y.value = boxVis ? Math.round(c.y * 100) : '';
+            el.x.value = boxVis ? Math.round(c.x) : '';
+            el.y.value = boxVis ? Math.round(c.y) : '';
             el.trans.value = boxVis ? (c.trans || '') : '';
             el.mute.textContent = c.muted ? 'Unmute' : 'Mute';
             el.mute.classList.toggle('btn-primary', c.muted);
@@ -1044,7 +1049,7 @@ export async function render(root, App) {
             id: uid('c'), kind: asset.kind, assetId: asset.id,
             start: snapT(currentTime),
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
-            x: 0.5, y: 0.5,
+            x: W / 2, y: H / 2,
             scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
             trans: '', layer: maxLayer + 1,
             muted: false, mediaEl: null, audioNode: null
@@ -1086,7 +1091,7 @@ export async function render(root, App) {
         const clip = {
             id: uid('c'), kind: 'anim', animType: spec.type, animName: spec.name, paramsText: spec.params,
             start, duration,
-            x: spec.x ?? 0.5, y: spec.y ?? 0.5, scale: 1, trans: '',
+            x: spec.x ?? W / 2, y: spec.y ?? H / 2, scale: 1, trans: '',
             layer: maxLayer + 1, muted: false, mediaEl: null, audioNode: null
         };
         clips.push(clip);
@@ -1216,20 +1221,20 @@ export async function render(root, App) {
             const pt = toCanvasPt(e);
             const c = canvasDrag.clip;
             if (canvasDrag.mode === 'zoomMove') {
-                const nx = Math.min(1, Math.max(0, canvasDrag.origX + (pt.x - canvasDrag.startX) / W));
-                const ny = Math.min(1, Math.max(0, canvasDrag.origY + (pt.y - canvasDrag.startY) / H));
-                c.paramsText = setParamLine(setParamLine(c.paramsText, 'x', Math.round(nx * 100)), 'y', Math.round(ny * 100));
+                const nx = Math.min(W, Math.max(0, Math.round(canvasDrag.origX + (pt.x - canvasDrag.startX))));
+                const ny = Math.min(H, Math.max(0, Math.round(canvasDrag.origY + (pt.y - canvasDrag.startY))));
+                c.paramsText = setParamLine(setParamLine(c.paramsText, 'x', nx), 'y', ny);
             } else if (canvasDrag.mode === 'zoomScale') {
                 const dist = Math.max(20, Math.hypot(pt.x - canvasDrag.cx, pt.y - canvasDrag.cy));
                 const nextScale = Math.min(4, Math.max(1.1, canvasDrag.origScale * (canvasDrag.startDist / dist)));
                 c.paramsText = setParamLine(c.paramsText, 'zoom', Math.round(nextScale * 100));
             } else if (canvasDrag.mode === 'move') {
-                let nx = canvasDrag.origX + (pt.x - canvasDrag.startX) / W;
-                let ny = canvasDrag.origY + (pt.y - canvasDrag.startY) / H;
-                if (Math.abs(nx - 0.5) < 0.015) nx = 0.5;
-                if (Math.abs(ny - 0.5) < 0.015) ny = 0.5;
-                c.x = Number(nx.toFixed(3));
-                c.y = Number(ny.toFixed(3));
+                let nx = Math.round(canvasDrag.origX + (pt.x - canvasDrag.startX));
+                let ny = Math.round(canvasDrag.origY + (pt.y - canvasDrag.startY));
+                if (Math.abs(nx - W / 2) < 16) nx = W / 2;
+                if (Math.abs(ny - H / 2) < 16) ny = H / 2;
+                c.x = nx;
+                c.y = ny;
             } else {
                 const dist = Math.hypot(pt.x - canvasDrag.cx, pt.y - canvasDrag.cy);
                 c.scale = Number(Math.max(0.05, Math.min(4, canvasDrag.origScale * (dist / canvasDrag.startDist))).toFixed(3));
@@ -1301,10 +1306,10 @@ export async function render(root, App) {
         const c = selectedClip();
         if (c) { c.scale = Math.max(0.05, Math.min(4, (parseFloat(el.scale.value) || 100) / 100)); syncInspector(); drawCanvas(); }
     };
-    el.x.onchange = () => { const c = selectedClip(); if (c) { c.x = (parseFloat(el.x.value) || 0) / 100; drawCanvas(); } };
-    el.y.onchange = () => { const c = selectedClip(); if (c) { c.y = (parseFloat(el.y.value) || 0) / 100; drawCanvas(); } };
+    el.x.onchange = () => { const c = selectedClip(); if (c) { c.x = Math.round(parseFloat(el.x.value) || 0); drawCanvas(); } };
+    el.y.onchange = () => { const c = selectedClip(); if (c) { c.y = Math.round(parseFloat(el.y.value) || 0); drawCanvas(); } };
     el.trans.onchange = () => { const c = selectedClip(); if (c) { c.trans = el.trans.value; renderTimeline(); drawCanvas(); } };
-    el.fit.onclick = () => { const c = selectedClip(); if (c) { c.x = 0.5; c.y = 0.5; c.scale = 1; syncInspector(); drawCanvas(); } };
+    el.fit.onclick = () => { const c = selectedClip(); if (c) { c.x = W / 2; c.y = H / 2; c.scale = 1; syncInspector(); drawCanvas(); } };
     el.mute.onclick = () => { const c = selectedClip(); if (c) { c.muted = !c.muted; syncInspector(); syncAllMedia(playing); } };
 
     function reorder(dir) {
@@ -1334,7 +1339,9 @@ export async function render(root, App) {
     const onFsChange = () => {
         const isFs = document.fullscreenElement === el.stage;
         el.stage.style.background = isFs ? '#000' : 'var(--surface-card)';
-        el.fs.textContent = isFs ? 'Exit Full' : 'Fullscreen';
+        el.fs.classList.toggle('active', isFs);
+        el.fs.innerHTML = isFs ? ICON_COMPRESS : ICON_EXPAND;
+        el.fs.title = isFs ? 'Exit fullscreen' : 'Fullscreen preview';
         drawCanvas();
     };
     document.addEventListener('fullscreenchange', onFsChange);

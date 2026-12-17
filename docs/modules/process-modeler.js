@@ -1,1211 +1,1135 @@
-export const meta = { title: 'Process Modeler' };
+export const meta = { title: 'Video Studio' };
 
-/* Process Modeler — minimalistic business process creator.
-   Persists WIP in App.Store (survives refresh) and syncs .json files to <working directory>/Process Modeler/. */
+/* ─────────────────────────────────────────────────────────────────────────
+   Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
+   Supports images, videos, audio tracks, predefined canvas animations,
+   proportional layout, smooth zoom highlights, Piper neural TTS (EN/ES/DE/PL), and 1080p MP4 export.
+   ───────────────────────────────────────────────────────────────────────── */
 
-const FOLDER = 'Process Modeler';
-const STATE_KEY = 'pm_active_doc';
-const SNAP = 10;   // 20px dot grid + 10px midpoint between dots
+const W = 1920, H = 1080;
+const PX_PER_SEC = 48;
+const BITRATE = 14_000_000;
 const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
+const PIPER_URL = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm';
+const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
 
-// 5-color palette derived from styles.css branding
-const PALETTE = [
-    { id: 'teal',  label: 'Teal (Default)', fill: '#F0FAFA', stroke: '#008282', text: '#012D2C' },
-    { id: 'mint',  label: 'Mint',           fill: '#95DFDB', stroke: '#005A5A', text: '#012D2C' },
-    { id: 'dark',  label: 'Deep Teal',      fill: '#005A5A', stroke: '#012D2C', text: '#FFFFFF' },
-    { id: 'amber', label: 'Amber',          fill: '#FDF3DC', stroke: '#E1A01E', text: '#012D2C' },
-    { id: 'red',   label: 'Crimson',        fill: '#FCECEF', stroke: '#C41E3A', text: '#012D2C' }
-];
-const colorOf = id => PALETTE.find(c => c.id === id) || PALETTE[0];
-
-const SHAPES = [
-    { type: 'pill',    label: 'Start/End', w: 120, h: 40, icon: '<rect x="2" y="5" width="16" height="10" rx="5"/>' },
-    { type: 'rect',    label: 'Process',   w: 120, h: 60, icon: '<rect x="2" y="4" width="16" height="12" rx="2"/>' },
-    { type: 'diamond', label: 'Decision',  w: 120, h: 80, icon: '<polygon points="10,2 18,10 10,18 2,10"/>' },
-    { type: 'circle',  label: 'Event',     w: 60,  h: 60, icon: '<circle cx="10" cy="10" r="7"/>' },
-    { type: 'para',    label: 'Data',      w: 120, h: 60, icon: '<polygon points="5,4 18,4 15,16 2,16"/>' }
+const DEFAULT_VOICES = [
+    { key: 'en_US-hfc_female-medium',  label: 'English (US) · hfc_female (medium)' },
+    { key: 'en_US-hfc_male-medium',    label: 'English (US) · hfc_male (medium)' },
+    { key: 'en_US-libritts_r-medium',  label: 'English (US) · libritts_r (medium)' },
+    { key: 'en_GB-alba-medium',        label: 'English (UK) · alba (medium)' },
+    { key: 'es_ES-davefx-medium',      label: 'Español (ES) · davefx (medium)' },
+    { key: 'es_MX-claude-high',        label: 'Español (MX) · claude (high)' },
+    { key: 'de_DE-thorsten-high',      label: 'Deutsch · thorsten (high)' },
+    { key: 'de_DE-thorsten-medium',    label: 'Deutsch · thorsten (medium)' },
+    { key: 'pl_PL-gosia-medium',       label: 'Polski · gosia (medium)' },
+    { key: 'pl_PL-darkman-medium',     label: 'Polski · darkman (medium)' }
 ];
 
-const SIDES = ['T', 'R', 'B', 'L'];
-const SIDE_VEC = { T: [0, -1], R: [1, 0], B: [0, 1], L: [-1, 0] };
+const ANIMS = [
+    {
+        type: 'border',
+        name: 'Highlight Border',
+        duration: 4,
+        params: 'w: 420\nh: 120\ncolor: #E1A01E\nwidth: 8\nradius: 14\nspeed: 0.6'
+    },
+    {
+        type: 'label',
+        name: 'Label Badge',
+        duration: 4,
+        params: 'text: Click Settings here\nbg: #005A5A\ncolor: #FFFFFF\nsize: 36\nradius: 12\nspeed: 0.4'
+    },
+    {
+        type: 'list',
+        name: 'Numbered List',
+        duration: 6,
+        params: 'items: Open Settings | Select Folder | Click Start | Render MP4\ndelay: 0.8\nbg: #005A5A\ncolor: #FFFFFF\naccent: #E1A01E\nsize: 34'
+    }
+];
 
-const DEFAULT_DOC = () => ({
-    version: 1,
-    name: 'Business Process',
-    savedName: '',
-    shapes: [
-        { id: 's1', type: 'pill',    x: 120, y: 180, w: 120, h: 40, color: 'dark',  label: 'Start',          textDir: 'h', z: 1 },
-        { id: 's2', type: 'rect',    x: 320, y: 180, w: 120, h: 60, color: 'teal',  label: 'Review Request', textDir: 'h', z: 2 },
-        { id: 's3', type: 'diamond', x: 520, y: 180, w: 120, h: 80, color: 'amber', label: 'Approved?',      textDir: 'h', z: 3 },
-        { id: 's4', type: 'pill',    x: 720, y: 180, w: 120, h: 40, color: 'mint',  label: 'Complete',       textDir: 'h', z: 4 }
-    ],
-    arrows: [
-        { id: 'a1', from: 's1', to: 's2', fromSide: 'R', toSide: 'L', style: 'solid', label: '',    points: [], textDir: 'h', z: 5 },
-        { id: 'a2', from: 's2', to: 's3', fromSide: 'R', toSide: 'L', style: 'solid', label: '',    points: [], textDir: 'h', z: 6 },
-        { id: 'a3', from: 's3', to: 's4', fromSide: 'R', toSide: 'L', style: 'solid', label: 'Yes', points: [], textDir: 'h', z: 7 }
-    ]
-});
+const snapT = t => Math.max(0, Math.round(t * 10) / 10);
+const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+const num = (v, fb) => { const n = parseFloat(v); return Number.isFinite(n) ? n : fb; };
+const fmtTime = s => {
+    s = Math.max(0, s);
+    const m = Math.floor(s / 60), sec = Math.floor(s % 60), ds = Math.floor((s % 1) * 10);
+    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${ds}`;
+};
+const cleanFile = s => (s || '').trim().replace(/[\\:*?"<>|]/g, '-').replace(/[. ]+$/, '') || 'Video';
 
-let flushWork = null;
+function parseParams(text) {
+    const map = {};
+    for (const line of String(text || '').split('\n')) {
+        const idx = line.indexOf(':');
+        if (idx <= 0) continue;
+        const k = line.slice(0, idx).trim().toLowerCase();
+        const v = line.slice(idx + 1).trim();
+        if (k) map[k] = v;
+    }
+    return map;
+}
+
+function parseTtsScript(raw) {
+    const cues = [];
+    for (const line of String(raw || '').split('\n')) {
+        const m = line.trim().match(/^\[?(?:(\d+):)?(\d+(?:\.\d+)?)\]?\s+(.+)$/);
+        if (!m) continue;
+        const mins = m[1] ? parseInt(m[1], 10) : 0;
+        const time = mins * 60 + parseFloat(m[2]);
+        const text = m[3].trim();
+        if (Number.isFinite(time) && text) cues.push({ time, text });
+    }
+    cues.sort((a, b) => a.time - b.time);
+    return cues;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(Math.max(0, r), w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+let piperMod = null;
+const getPiper = () => piperMod ??= import(PIPER_URL);
+
+let cleanupWork = null;
 export async function unmount() {
-    const f = flushWork; flushWork = null;
+    const f = cleanupWork; cleanupWork = null;
     await f?.();
 }
 
 export async function render(root, App) {
     await unmount();
     const { esc, toast } = App;
-    const snap = v => Math.round(v / SNAP) * SNAP;
-    const snap20 = v => Math.round(v / 20) * 20;
     const uid = p => p + Math.random().toString(36).slice(2, 8);
-    const cleanFile = s => (s || '').trim().replace(/[\\:*?"<>|]/g, '-').replace(/[. ]+$/, '') || 'Process';
 
     root.innerHTML = `
         <div class="editor-panel fill">
             <div class="banner">
                 <div class="banner-main" style="display:flex;align-items:center;gap:10px;min-width:0">
-                    <span id="pm-title-view" class="banner-title" title="Click to rename"></span>
-                    <input type="text" id="pm-title-input" class="banner-title-input" style="display:none;max-width:260px" spellcheck="false" placeholder="Process name">
-                    <select id="pm-files" class="input pm-file-sel" title="Saved diagrams in working directory" hidden></select>
-                    <button class="btn btn-outline btn-sm" id="pm-new" title="New blank diagram">+ New</button>
-                    <button class="btn btn-outline btn-sm" id="pm-allow" title="Allow access to working directory" hidden>Link folder</button>
+                    <span id="ve-title-view" class="banner-title" title="Click to rename">Training Video</span>
+                    <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:240px" spellcheck="false" placeholder="Video name">
                 </div>
                 <div class="banner-actions">
-                    <span class="banner-status" id="pm-status"></span>
-                    <button class="btn btn-outline btn-sm" id="pm-import">Import JSON</button>
-                    <input type="file" id="pm-file-in" accept=".json,application/json" hidden>
-                    <button class="btn btn-outline btn-sm" id="pm-exp-json">JSON</button>
-                    <button class="btn btn-outline btn-sm" id="pm-exp-svg">SVG</button>
-                    <button class="btn btn-primary btn-sm" id="pm-exp-png">PNG</button>
+                    <span class="banner-status" id="ve-status"></span>
+                    <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview">Play</button>
+                    <button class="btn btn-outline btn-sm" id="ve-stop" title="Stop and rewind to 0s">Stop</button>
+                    <button class="btn btn-primary btn-sm" id="ve-export" title="Render and download 1080p MP4">Render MP4</button>
                 </div>
             </div>
 
             <div class="toolbar">
                 <div class="toolbar-group">
-                    <span class="toolbar-label">Shapes</span>
-                    ${SHAPES.map(s => `<button class="btn btn-outline btn-sm" data-add="${s.type}" title="Add ${s.label}"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">${s.icon}</svg>${s.label}</button>`).join('')}
+                    <span class="toolbar-label">Clip</span>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X% <input type="number" id="ve-x" class="input" min="-50" max="150" step="1" style="width:56px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y% <input type="number" id="ve-y" class="input" min="-50" max="150" step="1" style="width:56px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                 </div>
                 <div class="toolbar-sep"></div>
                 <div class="toolbar-group">
-                    <button class="btn btn-outline btn-sm" id="pm-select" title="Select multiple shapes by dragging a box (or Shift+drag / Ctrl+click)">Select</button>
-                    <button class="btn btn-outline btn-sm" id="pm-connect" title="Connect two shapes (or drag from a shape's edge port)">Connect</button>
-                    <div class="seg" role="group" aria-label="Arrow style">
-                        <button type="button" data-astyle="solid" class="on">Solid</button><button type="button" data-astyle="dashed">Dashed</button><button type="button" data-astyle="dotted">Dotted</button>
-                    </div>
-                </div>
-                <div class="toolbar-sep"></div>
-                <div class="toolbar-group">
-                    <span class="toolbar-label">Color</span>
-                    ${PALETTE.map(c => `<button type="button" class="pm-swatch" data-color="${c.id}" title="${c.label}" style="background:${c.fill};border-color:${c.stroke}"></button>`).join('')}
-                </div>
-                <div class="toolbar-sep"></div>
-                <div class="toolbar-group">
-                    <button class="btn btn-outline btn-sm" id="pm-edit-text" title="Edit text on selected shape or arrow (or double-click / Enter)" disabled>Text</button>
-                    <div class="seg" role="group" aria-label="Text orientation" title="Text orientation">
-                        <button type="button" data-tdir="h" class="on">H</button><button type="button" data-tdir="v">V</button>
-                    </div>
-                    <button class="btn btn-outline btn-sm" id="pm-front" title="Bring to front" disabled>Front</button>
-                    <button class="btn btn-outline btn-sm" id="pm-back" title="Send to back" disabled>Back</button>
-                </div>
-                <div class="toolbar-sep"></div>
-                <div class="toolbar-group">
-                    <button class="btn btn-outline btn-sm" id="pm-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
-                    <button class="btn btn-outline btn-sm" id="pm-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
-                    <button class="btn btn-outline btn-sm" id="pm-fit" title="Fit diagram to view">Fit</button>
-                    <button type="button" class="btn-icon danger" id="pm-del" title="Delete selected (Del)" disabled>
+                    <button class="btn btn-outline btn-sm" id="ve-fit" style="height:28px" title="Fit clip to frame and center" disabled>Fit</button>
+                    <button class="btn btn-outline btn-sm" id="ve-zoom" style="height:28px" title="Toggle smooth zoom-in highlight" disabled>Zoom</button>
+                    <button class="btn btn-outline btn-sm" id="ve-mute" style="height:28px" title="Mute / unmute clip audio" disabled>Mute</button>
+                    <button class="btn btn-outline btn-sm" id="ve-front" style="height:28px" title="Bring layer forward" disabled>Front</button>
+                    <button class="btn btn-outline btn-sm" id="ve-back" style="height:28px" title="Send layer backward" disabled>Back</button>
+                    <button type="button" class="btn-icon danger" id="ve-del" title="Remove clip from timeline (Del)" disabled>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                     </button>
                 </div>
             </div>
 
-            <div class="pm-canvas-wrap" id="pm-wrap">
-                <svg class="pm-svg" id="pm-svg">
-                    <defs>
-                        <pattern id="pm-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                            <circle cx="0" cy="0" r="1.4" fill="#8ECAC7"/>
-                            <circle cx="20" cy="0" r="1.4" fill="#8ECAC7"/>
-                            <circle cx="0" cy="20" r="1.4" fill="#8ECAC7"/>
-                            <circle cx="20" cy="20" r="1.4" fill="#8ECAC7"/>
-                        </pattern>
-                        <marker id="pm-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#005A5A"/>
-                        </marker>
-                    </defs>
-                    <rect width="100%" height="100%" fill="url(#pm-grid)" style="pointer-events:none"/>
-                    <g id="pm-viewport">
-                        <g id="pm-items"></g>
-                        <g id="pm-overlay"></g>
-                    </g>
-                </svg>
+            <div class="toolbar" id="ve-zoom-bar" hidden>
+                <div class="toolbar-group">
+                    <span class="toolbar-label">Zoom Highlight</span>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">At(s) <input type="number" id="ve-z-start" class="input" min="0" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem"></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur(s) <input type="number" id="ve-z-dur" class="input" min="0.5" step="0.1" style="width:64px;height:28px;padding:0 6px;font-size:.75rem"></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Zoom% <input type="number" id="ve-z-scale" class="input" min="110" max="400" step="10" style="width:66px;height:28px;padding:0 6px;font-size:.75rem"></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Target X% <input type="number" id="ve-z-x" class="input" min="0" max="100" step="1" style="width:58px;height:28px;padding:0 6px;font-size:.75rem"></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Target Y% <input type="number" id="ve-z-y" class="input" min="0" max="100" step="1" style="width:58px;height:28px;padding:0 6px;font-size:.75rem"></label>
+                    <span class="hint" style="font-size:.7rem">Drag amber dot on canvas to aim</span>
+                </div>
+            </div>
+
+            <div style="flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:12px">
+                <div class="file-panel" style="min-height:0">
+                    <div class="panel-actions" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                        <div class="seg" style="height:26px">
+                            <button type="button" data-tab="media" class="on" style="padding:0 9px;font-size:.7rem">Media</button><button type="button" data-tab="anim" style="padding:0 9px;font-size:.7rem">Anim</button><button type="button" data-tab="voice" style="padding:0 9px;font-size:.7rem">Voice</button>
+                        </div>
+                        <span class="hint" id="ve-tab-hint" style="font-size:.6875rem">Click to add</span>
+                    </div>
+
+                    <div id="ve-pane-media" style="flex:1;min-height:0;display:flex;flex-direction:column">
+                        <div class="file-list" id="ve-assets"><div class="list-empty">Add images, videos, or audio below.</div></div>
+                        <div class="action-row" style="border-top:1px solid var(--border)">
+                            <button type="button" class="btn-dashed" id="ve-add-media">+ Add Media</button>
+                            <input type="file" id="ve-file-in" accept="image/*,video/*,audio/*" multiple hidden>
+                        </div>
+                    </div>
+
+                    <div id="ve-pane-anim" style="flex:1;min-height:0;display:flex;flex-direction:column" hidden>
+                        <div class="file-list" id="ve-anims" style="flex:0 0 auto">
+                            ${ANIMS.map(a => `<div class="file-item" data-anim="${a.type}" title="Click to add ${esc(a.name)} at playhead"><span style="color:var(--teal-700);font-weight:700;margin-right:4px">✦</span>${esc(a.name)}</div>`).join('')}
+                        </div>
+                        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:10px;border-top:1px solid var(--border)">
+                            <span class="toolbar-label" id="ve-anim-lbl">Parameters</span>
+                            <textarea id="ve-anim-params" class="editor-textarea" style="padding:10px;font-size:.75rem;line-height:1.45" spellcheck="false" placeholder="Click an animation above to add it, or select one on the timeline to edit its parameters." disabled></textarea>
+                        </div>
+                    </div>
+
+                    <div id="ve-pane-voice" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px" hidden>
+                        <select id="ve-tts-voice" class="input" style="height:30px;font-size:.75rem;padding:0 6px" title="Piper neural voice (EN/ES/DE/PL)">
+                            ${DEFAULT_VOICES.map(v => `<option value="${v.key}">${esc(v.label)}</option>`).join('')}
+                        </select>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                            <label class="hint" style="display:flex;align-items:center;gap:6px;font-size:.75rem">
+                                <span>Speed</span>
+                                <input type="number" id="ve-tts-rate" class="input" value="1" min="0.5" max="2" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem">
+                            </label>
+                            <button type="button" class="btn btn-outline btn-sm" id="ve-tts-gen" style="height:28px" title="Pre-generate voice audio">Generate</button>
+                        </div>
+                        <textarea id="ve-tts-script" class="editor-textarea" style="padding:10px;font-size:.75rem;line-height:1.45" spellcheck="false" placeholder="00:00 Welcome to the guide&#10;00:04.5 Click Settings here&#10;00:09 Save and close"></textarea>
+                        <div class="hint" style="font-size:.6875rem;line-height:1.3">Format: <code>MM:SS Text</code>. First use downloads the chosen voice (~50 MB) and caches it offline in your browser.</div>
+                    </div>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;padding:12px;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden">
+                    <canvas id="ve-canvas" width="${W}" height="${H}" style="max-width:100%;max-height:100%;aspect-ratio:16/9;background:#000;border-radius:4px;box-shadow:var(--shadow-md);touch-action:none;cursor:default"></canvas>
+                </div>
+            </div>
+
+            <div style="height:170px;flex-shrink:0;display:flex;flex-direction:column;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:5px 12px;border-bottom:1px solid var(--border);background:var(--surface-in);flex-shrink:0">
+                    <span class="toolbar-label">Timeline</span>
+                    <span id="ve-time" style="font-size:.75rem;font-weight:700;color:var(--teal-900);font-variant-numeric:tabular-nums">00:00.0 / 00:00.0</span>
+                </div>
+                <div id="ve-tl-scroll" style="position:relative;flex:1;overflow:auto;user-select:none">
+                    <div id="ve-tl-inner" style="position:relative;min-width:100%;min-height:100%">
+                        <div id="ve-ruler" style="position:sticky;top:0;z-index:3;height:22px;background:var(--surface-in);border-bottom:1px solid var(--border);cursor:pointer"></div>
+                        <div id="ve-tracks" style="position:relative;padding:6px 0;display:flex;flex-direction:column;gap:4px"></div>
+                        <div id="ve-playhead" style="position:absolute;top:0;bottom:0;left:0;width:2px;background:var(--amber);pointer-events:none;z-index:4">
+                            <div style="position:absolute;top:0;left:-5px;width:12px;height:10px;background:var(--amber);border-radius:2px 2px 6px 6px"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     `;
 
     const $ = s => root.querySelector(s);
     const el = {
-        wrap: $('#pm-wrap'), svg: $('#pm-svg'), gridPat: $('#pm-grid'), vp: $('#pm-viewport'),
-        itemsG: $('#pm-items'), overlayG: $('#pm-overlay'),
-        titleView: $('#pm-title-view'), titleIn: $('#pm-title-input'), files: $('#pm-files'),
-        allow: $('#pm-allow'), status: $('#pm-status'), select: $('#pm-select'), connect: $('#pm-connect'),
-        editTextBtn: $('#pm-edit-text'), front: $('#pm-front'), back: $('#pm-back'),
-        undo: $('#pm-undo'), redo: $('#pm-redo'), del: $('#pm-del'), fileIn: $('#pm-file-in')
+        titleView: $('#ve-title-view'), titleIn: $('#ve-title-input'), status: $('#ve-status'),
+        play: $('#ve-play'), stop: $('#ve-stop'), exportBtn: $('#ve-export'),
+        start: $('#ve-start'), dur: $('#ve-dur'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'),
+        fit: $('#ve-fit'), zoomBtn: $('#ve-zoom'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), del: $('#ve-del'),
+        zoomBar: $('#ve-zoom-bar'), zStart: $('#ve-z-start'), zDur: $('#ve-z-dur'), zScale: $('#ve-z-scale'), zX: $('#ve-z-x'), zY: $('#ve-z-y'),
+        paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'), tabHint: $('#ve-tab-hint'),
+        assets: $('#ve-assets'), addMedia: $('#ve-add-media'), fileIn: $('#ve-file-in'),
+        anims: $('#ve-anims'), animLbl: $('#ve-anim-lbl'), animParams: $('#ve-anim-params'),
+        ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsGen: $('#ve-tts-gen'), ttsScript: $('#ve-tts-script'),
+        canvas: $('#ve-canvas'), time: $('#ve-time'),
+        tlScroll: $('#ve-tl-scroll'), tlInner: $('#ve-tl-inner'), ruler: $('#ve-ruler'), tracks: $('#ve-tracks'), playhead: $('#ve-playhead')
     };
+    const ctx = el.canvas.getContext('2d');
 
     // ── State ────────────────────────────────────────────────────────────
-    let doc = (await App.Store.get(STATE_KEY)) || DEFAULT_DOC();
-    function normalizeDoc(d) {
-        d.shapes = (d.shapes || []).map((s, i) => ({
-            ...s,
-            id: String(s.id ?? uid('s')),
-            x: snap(Number(s.x) || 0), y: snap(Number(s.y) || 0),
-            w: Math.max(40, snap20(Number(s.w) || 120)), h: Math.max(40, snap20(Number(s.h) || 60)),
-            textDir: s.textDir || 'h', z: s.z ?? i + 1
-        }));
-        const base = d.shapes.length + 1;
-        d.arrows = (d.arrows || []).map((a, i) => ({
-            ...a,
-            id: String(a.id ?? uid('a')),
-            from: String(a.from ?? ''), to: String(a.to ?? ''),
-            fromSide: SIDES.includes(a.fromSide) ? a.fromSide : '',
-            toSide: SIDES.includes(a.toSide) ? a.toSide : '',
-            points: (a.points || []).map(p => ({ x: snap(Number(p.x) || 0), y: snap(Number(p.y) || 0) })),
-            textDir: a.textDir || 'h', z: a.z ?? base + i
-        }));
-        return d;
-    }
-    doc = normalizeDoc(doc);
+    let projectName = 'Training Video';
+    const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
+    let clips = [];      // { id, kind, assetId, animType, animName, paramsText, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
+    let selectedId = null;
+    let currentTime = 0;
+    let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
+    let canvasDrag = null, tlDrag = null;
+    let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
 
-    let selected = null;       // { type: 'shapes', ids: Set<string> } | { type: 'arrow', id: string } | null
-    let hoveredId = null;
-    let activeColor = 'teal';
-    let arrowStyle = 'solid';
-    let selectMode = false;
-    let connectMode = false;
-    let connectFrom = null;
-    let drag = null;
-    let pan = { x: 0, y: 0, zoom: 1 };
-    let clipboard = null;
-    const undoStack = [], redoStack = [];
+    let ttsCues = [], ttsPlayers = [];
+    const wavCache = new Map();
+    let piperCatalogLoaded = false;
 
-    const snapState = () => JSON.stringify({ shapes: doc.shapes, arrows: doc.arrows });
-    function syncHistoryBtns() {
-        el.undo.disabled = !undoStack.length;
-        el.redo.disabled = !redoStack.length;
-    }
-    function pushUndo() {
-        undoStack.push(snapState());
-        if (undoStack.length > 25) undoStack.shift();
-        redoStack.length = 0;
-        syncHistoryBtns();
-    }
+    const assetOf = c => (c.assetId ? assets.find(a => a.id === c.assetId) : null);
+    const selectedClip = () => clips.find(c => c.id === selectedId) || null;
+    const clipKind = c => c.kind || assetOf(c)?.kind;
+    const isVisual = c => { const k = clipKind(c); return k === 'image' || k === 'video' || k === 'anim'; };
+    const ttsRateVal = () => Math.min(2, Math.max(0.5, parseFloat(el.ttsRate.value) || 1));
 
-    // ── Persistence (App.Store + <working directory>/Process Modeler/) ──
-    let saveTimer = null, statusTimer = null;
-    async function writeDisk(interactive = false) {
-        try {
-            const dir = await App.Storage.Local.dir(FOLDER, interactive);
-            const fname = cleanFile(doc.name) + '.json';
-            if (doc.savedName && doc.savedName !== fname) {
-                try { await dir.removeEntry(doc.savedName); } catch { /* ignore */ }
-            }
-            const fh = await dir.getFileHandle(fname, { create: true });
-            const w = await fh.createWritable();
-            await w.write(JSON.stringify({ version: 1, name: doc.name, shapes: doc.shapes, arrows: doc.arrows }, null, 2));
-            await w.close();
-            doc.savedName = fname;
-            await App.Store.set(STATE_KEY, doc);
-            el.allow.hidden = true;
-            await refreshFileList(false);
-            return 'Saved to folder';
-        } catch (e) {
-            if (e.message === 'NEEDS_PERMISSION') el.allow.hidden = false;
-            return e.message === 'NO_FOLDER' || e.message === 'NEEDS_PERMISSION' ? 'Saved locally' : 'Save error';
-        }
-    }
-
-    async function saveNow(interactive = false) {
-        clearTimeout(saveTimer); saveTimer = null;
-        await App.Store.set(STATE_KEY, doc);
-        const msg = await writeDisk(interactive);
-        el.status.textContent = msg;
-        clearTimeout(statusTimer);
-        statusTimer = setTimeout(() => { if (el.status.textContent === msg) el.status.textContent = ''; }, 2000);
-    }
-
-    function scheduleSave() {
-        clearTimeout(saveTimer);
-        el.status.textContent = 'Saving…';
-        saveTimer = setTimeout(() => saveNow(false), 450);
-    }
-    const flushSave = async () => { if (saveTimer) await saveNow(false); };
-
-    async function refreshFileList(interactive = false) {
-        try {
-            const dir = await App.Storage.Local.dir(FOLDER, interactive);
-            const files = [];
-            for await (const entry of dir.values()) {
-                if (entry.kind === 'file' && /\.json$/i.test(entry.name)) files.push(entry.name);
-            }
-            files.sort((a, b) => a.localeCompare(b));
-            el.allow.hidden = true;
-            if (!files.length) { el.files.hidden = true; return; }
-            const cur = cleanFile(doc.name) + '.json';
-            el.files.innerHTML = '<option value="">Saved diagrams…</option>' +
-                files.map(f => `<option value="${esc(f)}"${f === cur ? ' selected' : ''}>${esc(f.replace(/\.json$/i, ''))}</option>`).join('');
-            el.files.hidden = false;
-        } catch (e) {
-            if (e.message === 'NEEDS_PERMISSION') el.allow.hidden = false;
-            el.files.hidden = true;
-        }
-    }
-
-    // ── Geometry & selection helpers ─────────────────────────────────────
-    const shapeById = id => doc.shapes.find(s => s.id === id);
-    const arrowById = id => doc.arrows.find(a => a.id === id);
-    const selShapeIds = () => selected?.type === 'shapes' ? selected.ids : null;
-    const isShapeSel = id => selected?.type === 'shapes' && selected.ids.has(id);
-    const singleShapeId = () => selected?.type === 'shapes' && selected.ids.size === 1 ? [...selected.ids][0] : null;
-    const selectedItemsList = () => {
-        if (!selected) return [];
-        if (selected.type === 'arrow') { const a = arrowById(selected.id); return a ? [a] : []; }
-        return [...selected.ids].map(shapeById).filter(Boolean);
+    const contentEnd = () => {
+        const clipMax = clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
+        const rate = ttsRateVal();
+        const vid = el.ttsVoice.value;
+        const ttsMax = ttsCues.reduce((m, q) => {
+            const wav = wavCache.get(`${vid}::${q.text}`);
+            const dur = wav ? wav.duration / rate : Math.max(2, q.text.length * 0.08);
+            return Math.max(m, q.time + dur);
+        }, 0);
+        return Math.max(clipMax, clips.length ? ttsMax : 0);
     };
-    const paraSkew = s => (s.w >= 80 ? 20 : 0);
+    const timelineEnd = () => Math.max(15, Math.ceil(contentEnd() + 3));
 
-    function anchorSide(s, tx, ty) {
-        const dx = tx - s.x, dy = ty - s.y;
-        if (Math.abs(dx) / Math.max(1, s.w) >= Math.abs(dy) / Math.max(1, s.h)) return dx >= 0 ? 'R' : 'L';
-        return dy >= 0 ? 'B' : 'T';
-    }
-
-    function cardinalAnchor(s, side) {
-        const hw = s.w / 2, hh = s.h / 2;
-        if (s.type === 'para') {
-            const sk = paraSkew(s);
-            if (side === 'R') return { x: s.x + hw - sk / 2, y: s.y };
-            if (side === 'L') return { x: s.x - hw + sk / 2, y: s.y };
+    // ── Predefined animation measurement & rendering ─────────────────────
+    function measureAnim(c) {
+        const p = parseParams(c.paramsText);
+        if (c.animType === 'border') {
+            return { w: Math.max(40, num(p.w, 420)), h: Math.max(40, num(p.h, 120)), p };
         }
-        if (side === 'R') return { x: s.x + hw, y: s.y };
-        if (side === 'L') return { x: s.x - hw, y: s.y };
-        if (side === 'B') return { x: s.x, y: s.y + hh };
-        return { x: s.x, y: s.y - hh };
-    }
-
-    function nearestPort(s, pt) {
-        let best = 'T', bestD = Infinity;
-        for (const side of SIDES) {
-            const p = cardinalAnchor(s, side);
-            const d = Math.hypot(pt.x - p.x, pt.y - p.y);
-            if (d < bestD) { bestD = d; best = side; }
+        if (c.animType === 'label') {
+            const size = Math.max(14, num(p.size, 36));
+            ctx.save();
+            ctx.font = `600 ${size}px ${FONT}`;
+            const tw = ctx.measureText(p.text || 'Label').width;
+            ctx.restore();
+            return { w: Math.max(120, tw + 56), h: size + 32, p };
         }
-        return best;
-    }
-
-    function buildOrthoPoints(s1, side1, p1, s2, side2, p2, userPts, oppOffset) {
-        const raw = [{ x: p1.x, y: p1.y, userIdx: -1, insertAt: 0 }];
-        const pushElbow = (ax, ay, bx, by, hFirst, insertAt) => {
-            if (ax === bx || ay === by) return;
-            raw.push(hFirst ? { x: bx, y: ay, userIdx: -1, insertAt } : { x: ax, y: by, userIdx: -1, insertAt });
+        // list
+        const items = (p.items || '').split('|').map(s => s.trim()).filter(Boolean);
+        const list = items.length ? items : ['Item 1'];
+        const size = Math.max(14, num(p.size, 34));
+        const rowH = size * 1.75, gap = 12, pad = 16;
+        ctx.save();
+        ctx.font = `600 ${size}px ${FONT}`;
+        const maxW = list.reduce((m, it) => Math.max(m, ctx.measureText(it).width), 0);
+        ctx.restore();
+        const badge = size * 1.15;
+        return {
+            w: Math.max(260, maxW + badge + pad * 2 + 24),
+            h: list.length * rowH + Math.max(0, list.length - 1) * gap,
+            p, list, size, rowH, gap, pad, badge
         };
+    }
 
-        if (!userPts.length) {
-            const [ex1, ey1] = SIDE_VEC[side1], [ex2, ey2] = SIDE_VEC[side2];
-            const horiz1 = ex1 !== 0, horiz2 = ex2 !== 0;
-            const GAP = 20;
-            const e1 = { x: p1.x + ex1 * GAP, y: p1.y + ey1 * GAP };
-            const e2 = { x: p2.x + ex2 * GAP, y: p2.y + ey2 * GAP };
+    function drawAnimClip(c, rect, t) {
+        const lt = Math.max(0, t - c.start);
+        const outro = c.duration - lt < 0.2 ? Math.max(0, (c.duration - lt) / 0.2) : 1;
+        const m = measureAnim(c);
+        const { cx, cy, w, h } = rect;
+        const s = w / m.w;
+        const x = cx - w / 2, y = cy - h / 2;
 
-            if (oppOffset) {
-                if (horiz1) {
-                    const baseY = snap((p1.y + p2.y) / 2);
-                    const my = Math.abs(p1.y - p2.y) < 40 ? Math.min(s1.y - s1.h / 2, (s2 ? s2.y - s2.h / 2 : p2.y)) - 20 : baseY + oppOffset;
-                    raw.push({ x: e1.x, y: p1.y, userIdx: -1, insertAt: 0 }, { x: e1.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: p2.y, userIdx: -1, insertAt: 0 });
-                } else {
-                    const baseX = snap((p1.x + p2.x) / 2);
-                    const mx = Math.abs(p1.x - p2.x) < 40 ? Math.min(s1.x - s1.w / 2, (s2 ? s2.x - s2.w / 2 : p2.x)) - 20 : baseX + oppOffset;
-                    raw.push({ x: p1.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e2.y, userIdx: -1, insertAt: 0 }, { x: p2.x, y: e2.y, userIdx: -1, insertAt: 0 });
-                }
-            } else if (side1 === side2) {
-                if (horiz1) {
-                    const xOut = ex1 > 0 ? Math.max(e1.x, e2.x) : Math.min(e1.x, e2.x);
-                    raw.push({ x: xOut, y: p1.y, userIdx: -1, insertAt: 0 }, { x: xOut, y: p2.y, userIdx: -1, insertAt: 0 });
-                } else {
-                    const yOut = ey1 > 0 ? Math.max(e1.y, e2.y) : Math.min(e1.y, e2.y);
-                    raw.push({ x: p1.x, y: yOut, userIdx: -1, insertAt: 0 }, { x: p2.x, y: yOut, userIdx: -1, insertAt: 0 });
-                }
-            } else if (horiz1 && horiz2) {
-                if ((p2.x - p1.x) * ex1 >= 20) {
-                    if (p1.y !== p2.y) {
-                        const mx = snap((p1.x + p2.x) / 2);
-                        raw.push({ x: mx, y: p1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: p2.y, userIdx: -1, insertAt: 0 });
-                    }
-                } else {
-                    const my = s2 ? (Math.abs(s2.y - s1.y) >= (s1.h + s2.h) / 2 + 20 ? snap((s1.y + s2.y) / 2) : Math.min(s1.y - s1.h / 2, s2.y - s2.h / 2) - 20)
-                                  : snap((p1.y + p2.y) / 2);
-                    raw.push({ x: e1.x, y: p1.y, userIdx: -1, insertAt: 0 }, { x: e1.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: my, userIdx: -1, insertAt: 0 }, { x: e2.x, y: p2.y, userIdx: -1, insertAt: 0 });
-                }
-            } else if (!horiz1 && !horiz2) {
-                if ((p2.y - p1.y) * ey1 >= 20) {
-                    if (p1.x !== p2.x) {
-                        const my = snap((p1.y + p2.y) / 2);
-                        raw.push({ x: p1.x, y: my, userIdx: -1, insertAt: 0 }, { x: p2.x, y: my, userIdx: -1, insertAt: 0 });
-                    }
-                } else {
-                    const mx = s2 ? (Math.abs(s2.x - s1.x) >= (s1.w + s2.w) / 2 + 20 ? snap((s1.x + s2.x) / 2) : Math.min(s1.x - s1.w / 2, s2.x - s2.w / 2) - 20)
-                                  : snap((p1.x + p2.x) / 2);
-                    raw.push({ x: p1.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e1.y, userIdx: -1, insertAt: 0 }, { x: mx, y: e2.y, userIdx: -1, insertAt: 0 }, { x: p2.x, y: e2.y, userIdx: -1, insertAt: 0 });
-                }
-            } else if (horiz1 && !horiz2) {
-                if ((p2.x - p1.x) * ex1 >= 0 && (p1.y - p2.y) * ey2 >= 0) {
-                    pushElbow(p1.x, p1.y, p2.x, p2.y, true, 0);
-                } else {
-                    raw.push({ x: e1.x, y: p1.y, userIdx: -1, insertAt: 0 }, { x: e1.x, y: e2.y, userIdx: -1, insertAt: 0 }, { x: p2.x, y: e2.y, userIdx: -1, insertAt: 0 });
-                }
-            } else {
-                if ((p2.y - p1.y) * ey1 >= 0 && (p1.x - p2.x) * ex2 >= 0) {
-                    pushElbow(p1.x, p1.y, p2.x, p2.y, false, 0);
-                } else {
-                    raw.push({ x: p1.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: e2.x, y: e1.y, userIdx: -1, insertAt: 0 }, { x: e2.x, y: p2.y, userIdx: -1, insertAt: 0 });
-                }
+        ctx.save();
+        if (c.animType === 'border') {
+            const speed = Math.max(0, num(m.p.speed, 0.6));
+            const prog = speed > 0 ? ease(Math.min(1, lt / speed)) : 1;
+            const lw = Math.max(2, num(m.p.width, 8)) * s;
+            const rad = Math.max(0, num(m.p.radius, 14)) * s;
+            const perim = 2 * (w + h);
+            ctx.globalAlpha = outro;
+            ctx.strokeStyle = m.p.color || '#E1A01E';
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.setLineDash([perim * prog, perim]);
+            roundRectPath(ctx, x, y, w, h, rad);
+            ctx.stroke();
+        } else if (c.animType === 'label') {
+            const speed = Math.max(0, num(m.p.speed, 0.4));
+            const u = speed > 0 ? ease(Math.min(1, lt / speed)) : 1;
+            const size = Math.max(14, num(m.p.size, 36)) * s;
+            const rad = Math.max(0, num(m.p.radius, 12)) * s;
+            const pop = 0.92 + 0.08 * u;
+            ctx.globalAlpha = u * outro;
+            ctx.translate(cx, cy + (1 - u) * 16 * s);
+            ctx.scale(pop, pop);
+            ctx.fillStyle = m.p.bg || '#005A5A';
+            roundRectPath(ctx, -w / 2, -h / 2, w, h, rad);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 2 * s;
+            ctx.stroke();
+            ctx.fillStyle = m.p.color || '#FFFFFF';
+            ctx.font = `600 ${size}px ${FONT}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(m.p.text || 'Label', 0, 1 * s);
+        } else {
+            const delay = Math.max(0, num(m.p.delay, 0.8));
+            const bg = m.p.bg || '#005A5A';
+            const fg = m.p.color || '#FFFFFF';
+            const accent = m.p.accent || '#E1A01E';
+            const size = m.size * s, rowH = m.rowH * s, gap = m.gap * s, pad = m.pad * s, badge = m.badge * s;
+
+            m.list.forEach((item, idx) => {
+                const startAt = idx * delay;
+                if (lt < startAt) return;
+                const u = ease(Math.min(1, (lt - startAt) / 0.35));
+                const ry = y + idx * (rowH + gap);
+                const rx = x + (1 - u) * 24 * s;
+                ctx.globalAlpha = u * outro;
+
+                ctx.fillStyle = bg;
+                roundRectPath(ctx, rx, ry, w, rowH, 10 * s);
+                ctx.fill();
+
+                const bx = rx + pad + badge / 2, by = ry + rowH / 2;
+                ctx.fillStyle = accent;
+                ctx.beginPath();
+                ctx.arc(bx, by, badge / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#012D2C';
+                ctx.font = `700 ${Math.round(size * 0.72)}px ${FONT}`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(String(idx + 1), bx, by + 1 * s);
+
+                ctx.fillStyle = fg;
+                ctx.font = `600 ${size}px ${FONT}`;
+                ctx.textAlign = 'left';
+                ctx.fillText(item, rx + pad + badge + 14 * s, by + 1 * s);
+            });
+        }
+        ctx.restore();
+    }
+
+    function clipZoomFactor(c, t) {
+        const z = c.zoom;
+        if (!z || t < z.start || t > z.start + z.duration || z.duration <= 0) return 0;
+        const p = (t - z.start) / z.duration;
+        if (p < 0.2) return ease(p / 0.2);
+        if (p > 0.8) return ease((1 - p) / 0.2);
+        return 1;
+    }
+
+    function clipRect(c, t = currentTime) {
+        let baseW, baseH;
+        if (clipKind(c) === 'anim') {
+            const m = measureAnim(c);
+            baseW = Math.max(16, m.w * c.scale);
+            baseH = Math.max(16, m.h * c.scale);
+        } else {
+            const a = assetOf(c);
+            const nw = a?.w || 320, nh = a?.h || 180;
+            const base = Math.min(W / nw, H / nh);
+            baseW = Math.max(16, nw * base * c.scale);
+            baseH = Math.max(16, nh * base * c.scale);
+        }
+        const k = clipZoomFactor(c, t);
+        if (!k || !c.zoom) return { cx: c.x * W, cy: c.y * H, w: baseW, h: baseH };
+
+        const m = 1 + (c.zoom.scale - 1) * k;
+        const w = baseW * m, h = baseH * m;
+        let cx = c.x * W + (0.5 - c.zoom.x) * W * (m - 1);
+        let cy = c.y * H + (0.5 - c.zoom.y) * H * (m - 1);
+        if (w >= W) cx = Math.min(w / 2, Math.max(W - w / 2, cx));
+        if (h >= H) cy = Math.min(h / 2, Math.max(H - h / 2, cy));
+        return { cx, cy, w, h };
+    }
+
+    // ── Piper neural TTS (EN/ES/DE/PL) ───────────────────────────────────
+    async function loadPiperVoices() {
+        try {
+            const tts = await getPiper();
+            const [rawVoices, stored] = await Promise.all([tts.voices(), tts.stored().catch(() => [])]);
+            const list = Array.isArray(rawVoices) ? rawVoices : Object.values(rawVoices || {});
+            const storedSet = new Set(stored || []);
+            const filtered = list
+                .filter(v => ALLOWED_LANG.test(v.language?.code || v.key || ''))
+                .sort((a, b) => (a.language?.code || a.key).localeCompare(b.language?.code || b.key) || (a.name || a.key).localeCompare(b.name || b.key));
+            if (!filtered.length || !root.isConnected) return;
+            const prev = el.ttsVoice.value;
+            el.ttsVoice.innerHTML = filtered.map(v => {
+                const lang = v.language?.name_native || v.language?.code || '';
+                const mark = storedSet.has(v.key) ? '✓ ' : '';
+                return `<option value="${esc(v.key)}">${mark}${esc(lang)} · ${esc(v.name || v.key)} (${esc(v.quality || '')})</option>`;
+            }).join('');
+            if (filtered.some(v => v.key === prev)) el.ttsVoice.value = prev;
+            piperCatalogLoaded = true;
+        } catch { /* keep default curated list if offline before first download */ }
+    }
+
+    function audioMetaDuration(url) {
+        return new Promise((res, rej) => {
+            const a = new Audio();
+            a.preload = 'metadata';
+            a.onloadedmetadata = () => res(Math.max(0.2, Number.isFinite(a.duration) ? a.duration : 2));
+            a.onerror = () => rej(new Error('Invalid WAV audio'));
+            a.src = url;
+        });
+    }
+
+    function disposeTtsPlayers() {
+        for (const p of ttsPlayers) {
+            p.mediaEl?.pause();
+            if (p.mediaEl) p.mediaEl.src = '';
+            try { p.audioNode?.gain.disconnect(); } catch {}
+        }
+        ttsPlayers = [];
+    }
+
+    async function rebuildTtsPlayers() {
+        disposeTtsPlayers();
+        const vid = el.ttsVoice.value;
+        const rate = ttsRateVal();
+        for (const cue of ttsCues) {
+            const cached = wavCache.get(`${vid}::${cue.text}`);
+            if (!cached) continue;
+            const a = new Audio();
+            a.preload = 'auto';
+            a.src = cached.url;
+            const player = { start: cue.time, duration: cached.duration / rate, isTts: true, muted: false, mediaEl: a, audioNode: null };
+            bindClipAudio(player);
+            ttsPlayers.push(player);
+        }
+    }
+
+    async function prepareTtsAudio() {
+        if (!ttsCues.length) { disposeTtsPlayers(); return true; }
+        const vid = el.ttsVoice.value;
+        const missing = ttsCues.filter(q => !wavCache.has(`${vid}::${q.text}`));
+        if (!missing.length) { await rebuildTtsPlayers(); return true; }
+
+        generatingTts = true;
+        syncInspector();
+        try {
+            const tts = await getPiper();
+            const stored = await tts.stored().catch(() => []);
+            if (!stored.includes(vid)) {
+                await tts.download(vid, p => {
+                    if (!root.isConnected) return;
+                    const pct = p.total ? Math.round((p.loaded / p.total) * 100) : 0;
+                    el.status.textContent = `Downloading voice ${pct}%`;
+                });
+            }
+            for (let i = 0; i < missing.length; i++) {
+                if (!root.isConnected) return false;
+                const q = missing[i];
+                const key = `${vid}::${q.text}`;
+                if (wavCache.has(key)) continue;
+                el.status.textContent = `Voice ${i + 1}/${missing.length}…`;
+                const wavBlob = await tts.predict({ text: q.text, voiceId: vid });
+                const url = URL.createObjectURL(wavBlob);
+                const duration = await audioMetaDuration(url);
+                wavCache.set(key, { url, duration });
+            }
+            await rebuildTtsPlayers();
+            loadPiperVoices();
+            updatePlayheadUI();
+            return true;
+        } catch (e) {
+            toast('Piper TTS failed: ' + (e.message || e), true);
+            return false;
+        } finally {
+            generatingTts = false;
+            if (!exporting) el.status.textContent = '';
+            syncInspector();
+        }
+    }
+
+    // ── Audio graph (for video, audio clips, and Piper WAV cues) ─────────
+    function ensureAudio() {
+        if (audioCtx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        speakerGain = audioCtx.createGain();
+        speakerGain.connect(audioCtx.destination);
+    }
+
+    function bindClipAudio(c) {
+        if (!c.mediaEl || c.audioNode || !audioCtx) return;
+        try {
+            const src = audioCtx.createMediaElementSource(c.mediaEl);
+            const gain = audioCtx.createGain();
+            src.connect(gain);
+            gain.connect(speakerGain);
+            if (exportDest) gain.connect(exportDest);
+            c.audioNode = { src, gain };
+        } catch { /* ignore if already bound */ }
+    }
+
+    function syncMediaEl(c, t, shouldPlay) {
+        const m = c.mediaEl;
+        if (!m) return;
+        const rate = c.isTts ? ttsRateVal() : 1;
+        const dur = c.isTts ? ((m.duration || c.duration * rate) / rate) : c.duration;
+        const active = t >= c.start && t < c.start + dur;
+        if (c.audioNode) c.audioNode.gain.gain.value = (active && !c.muted) ? 1 : 0;
+        m.muted = c.audioNode ? false : c.muted;
+        if (m.playbackRate !== rate) m.playbackRate = rate;
+        if (!active) {
+            if (!m.paused) m.pause();
+            return;
+        }
+        const target = Math.min(Math.max(0, (t - c.start) * rate), Math.max(0, (m.duration || dur * rate) - 0.05));
+        if (shouldPlay) {
+            if (m.paused) {
+                if (Math.abs(m.currentTime - target) > 0.12) m.currentTime = target;
+                m.play().catch(() => {});
+            } else if (Math.abs(m.currentTime - target) > 0.35) {
+                m.currentTime = target;
             }
         } else {
-            let prev = raw[0];
-            userPts.forEach((pt, idx) => {
-                const hFirst = idx === 0 ? (side1 === 'L' || side1 === 'R') : Math.abs(pt.x - prev.x) >= Math.abs(pt.y - prev.y);
-                pushElbow(prev.x, prev.y, pt.x, pt.y, hFirst, idx);
-                raw.push(pt);
-                prev = pt;
-            });
-            const horizEnd = side2 === 'L' || side2 === 'R';
-            pushElbow(prev.x, prev.y, p2.x, p2.y, !horizEnd, userPts.length);
+            if (!m.paused) m.pause();
+            if (Math.abs(m.currentTime - target) > 0.04) m.currentTime = target;
         }
-        raw.push({ x: p2.x, y: p2.y, userIdx: -1, insertAt: userPts.length });
+    }
 
-        const pts = [];
-        for (const p of raw) {
-            const last = pts.at(-1);
-            if (!last || last.x !== p.x || last.y !== p.y) pts.push(p);
-            else if (p.userIdx >= 0) last.userIdx = p.userIdx;
-        }
+    function syncAllMedia(shouldPlay) {
+        for (const c of clips) syncMediaEl(c, currentTime, shouldPlay);
+        for (const p of ttsPlayers) syncMediaEl(p, currentTime, shouldPlay);
+    }
 
-        let total = 0;
-        const segLens = [];
-        for (let i = 0; i < pts.length - 1; i++) {
-            const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-            segLens.push(l); total += l;
-        }
-        let mx = pts[0].x, my = pts[0].y, half = total / 2;
-        for (let i = 0; i < segLens.length; i++) {
-            if (half <= segLens[i] || i === segLens.length - 1) {
-                const t = segLens[i] ? half / segLens[i] : 0;
-                mx = pts[i].x + (pts[i + 1].x - pts[i].x) * t;
-                my = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
-                break;
+    // ── Canvas drawing (preview + export share exact same renderer) ──────
+    function drawCanvas() {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+
+        const active = clips
+            .filter(c => isVisual(c) && currentTime >= c.start && currentTime < c.start + c.duration)
+            .sort((a, b) => a.layer - b.layer);
+
+        for (const c of active) {
+            const rect = clipRect(c, currentTime);
+            if (clipKind(c) === 'anim') {
+                drawAnimClip(c, rect, currentTime);
+                continue;
             }
-            half -= segLens[i];
+            const a = assetOf(c);
+            const media = c.mediaEl || a?.img;
+            if (!media) continue;
+            if (c.mediaEl && c.mediaEl.readyState < 2) continue;
+            ctx.drawImage(media, rect.cx - rect.w / 2, rect.cy - rect.h / 2, rect.w, rect.h);
         }
-        return { pts, mx, my };
-    }
 
-    function arrowRoute(a) {
-        const s1 = shapeById(a.from), s2 = shapeById(a.to);
-        if (!s1 || !s2) return null;
-        const userPts = (a.points || []).map((p, i) => ({ x: snap(p.x), y: snap(p.y), userIdx: i, insertAt: i }));
-        const opp = doc.arrows.find(o => o.id !== a.id && o.from === a.to && o.to === a.from);
+        if (exporting) return;
 
-        const firstTarget = userPts[0] || s2;
-        const lastSource = userPts.at(-1) || s1;
-        const side1 = a.fromSide || anchorSide(s1, firstTarget.x, firstTarget.y);
-        const side2 = a.toSide || anchorSide(s2, lastSource.x, lastSource.y);
-        const p1 = cardinalAnchor(s1, side1);
-        const p2 = cardinalAnchor(s2, side2);
-        const oppOffset = opp && a.from > a.to ? 20 : 0;
-        return buildOrthoPoints(s1, side1, p1, s2, side2, p2, userPts, oppOffset);
-    }
-
-    function wrapLines(text, maxW, fs = 13) {
-        const maxChars = Math.max(4, Math.floor(maxW / (fs * 0.56)));
-        const lines = [];
-        for (const para of String(text || '').split('\n')) {
-            const words = para.split(/\s+/).filter(Boolean);
-            if (!words.length) { lines.push(''); continue; }
-            let cur = words[0];
-            for (let i = 1; i < words.length; i++) {
-                if ((cur + ' ' + words[i]).length <= maxChars) cur += ' ' + words[i];
-                else { lines.push(cur); cur = words[i]; }
+        if (canvasDrag?.mode === 'move') {
+            const sc = selectedClip();
+            if (sc) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(80,193,193,0.75)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([6, 6]);
+                if (Math.abs(sc.x - 0.5) < 0.005) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
+                if (Math.abs(sc.y - 0.5) < 0.005) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); }
+                ctx.restore();
             }
-            lines.push(cur);
         }
-        return lines;
-    }
 
-    function shapeMarkup(s, font) {
-        const c = colorOf(s.color);
-        const hw = s.w / 2, hh = s.h / 2;
-        const attrs = `fill="${c.fill}" stroke="${c.stroke}" stroke-width="2"`;
-        let geom = '';
-        if (s.type === 'pill') geom = `<rect x="${s.x - hw}" y="${s.y - hh}" width="${s.w}" height="${s.h}" rx="${hh}" ${attrs}/>`;
-        else if (s.type === 'circle') geom = `<ellipse cx="${s.x}" cy="${s.y}" rx="${hw}" ry="${hh}" ${attrs}/>`;
-        else if (s.type === 'diamond') geom = `<polygon points="${s.x},${s.y - hh} ${s.x + hw},${s.y} ${s.x},${s.y + hh} ${s.x - hw},${s.y}" ${attrs}/>`;
-        else if (s.type === 'para') {
-            const sk = paraSkew(s);
-            geom = `<polygon points="${s.x - hw + sk},${s.y - hh} ${s.x + hw},${s.y - hh} ${s.x + hw - sk},${s.y + hh} ${s.x - hw},${s.y + hh}" ${attrs}/>`;
-        } else geom = `<rect x="${s.x - hw}" y="${s.y - hh}" width="${s.w}" height="${s.h}" rx="6" ${attrs}/>`;
-
-        const vert = s.textDir === 'v';
-        const avail = (vert ? s.h : s.w) * (s.type === 'diamond' ? 0.62 : 0.82);
-        const lines = s.label ? wrapLines(s.label, avail) : [];
-        const lh = 16, y0 = s.y - ((lines.length - 1) * lh) / 2 + 4;
-        const rot = vert ? ` transform="rotate(-90 ${s.x} ${s.y})"` : '';
-        const textSvg = lines.length
-            ? `<text x="${s.x}" y="${y0}" text-anchor="middle" fill="${c.text}" font-family="${esc(font)}" font-size="13" font-weight="600"${rot} style="pointer-events:none">${lines.map((l, i) => `<tspan x="${s.x}" dy="${i ? lh : 0}">${esc(l)}</tspan>`).join('')}</text>`
-            : '';
-        return geom + textSvg;
-    }
-
-    function arrowStyleSvg(pts, style, sel, label, textDir, font, mx, my) {
-        const pointsAttr = pts.map(p => `${p.x},${p.y}`).join(' ');
-        const dash = style === 'dashed' ? 'stroke-dasharray="7,5"' : style === 'dotted' ? 'stroke-dasharray="2,5" stroke-linecap="round"' : '';
-        const stroke = sel ? '#E1A01E' : '#005A5A';
-        const hit = `<polyline points="${pointsAttr}" fill="none" stroke="transparent" stroke-width="14" stroke-linejoin="round"/>`;
-        const line = `<polyline points="${pointsAttr}" fill="none" stroke="${stroke}" stroke-width="${sel ? 2.5 : 2}" stroke-linejoin="round" ${dash} marker-end="url(#pm-ah)"/>`;
-        let lbl = '';
-        if (label) {
-            const w = Math.max(28, label.length * 7.5 + 14);
-            const rot = textDir === 'v' ? ` transform="rotate(-90 ${mx} ${my})"` : '';
-            lbl = `<g${rot}>` +
-                  `<rect x="${mx - w / 2}" y="${my - 10}" width="${w}" height="20" rx="10" fill="#FFFFFF" stroke="${sel ? '#E1A01E' : '#D0ECEB'}" stroke-width="1.2"/>` +
-                  `<text x="${mx}" y="${my + 4}" text-anchor="middle" fill="#012D2C" font-family="${esc(font)}" font-size="11" font-weight="600" style="pointer-events:none">${esc(label)}</text>` +
-                  `</g>`;
+        const sel = selectedClip();
+        if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
+            const { cx, cy, w, h } = clipRect(sel, currentTime);
+            const x = cx - w / 2, y = cy - h / 2;
+            ctx.save();
+            ctx.strokeStyle = '#008282';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.strokeRect(x, y, w, h);
+            ctx.setLineDash([]);
+            for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+                ctx.fillStyle = '#008282';
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 2;
+                ctx.fillRect(hx - 8, hy - 8, 16, 16);
+                ctx.strokeRect(hx - 8, hy - 8, 16, 16);
+            }
+            if (sel.zoom) {
+                const zx = sel.zoom.x * W, zy = sel.zoom.y * H;
+                ctx.strokeStyle = '#E1A01E';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(zx, zy, 14, 0, Math.PI * 2);
+                ctx.moveTo(zx - 22, zy); ctx.lineTo(zx + 22, zy);
+                ctx.moveTo(zx, zy - 22); ctx.lineTo(zx, zy + 22);
+                ctx.stroke();
+            }
+            ctx.restore();
         }
-        return hit + line + lbl;
     }
 
-    function arrowMarkup(a, font, sel) {
-        const route = arrowRoute(a);
-        if (!route) return '';
-        return arrowStyleSvg(route.pts, a.style, sel, a.label, a.textDir, font, route.mx, route.my);
+    // ── UI synchronization ───────────────────────────────────────────────
+    function setSideTab(tab) {
+        root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+        el.paneMedia.hidden = tab !== 'media';
+        el.paneAnim.hidden = tab !== 'anim';
+        el.paneVoice.hidden = tab !== 'voice';
+        el.tabHint.textContent = tab === 'voice' ? 'Piper TTS' : 'Click to add';
+        if (tab === 'voice' && !piperCatalogLoaded) loadPiperVoices();
     }
 
-    // ── Canvas rendering (items vs overlay kept separate so clicks never detach targets) ──
-    function orderedItems() {
-        const all = [
-            ...doc.shapes.map(s => ({ kind: 'shape', item: s, z: s.z ?? 0 })),
-            ...doc.arrows.map(a => ({ kind: 'arrow', item: a, z: a.z ?? 0 }))
-        ];
-        all.sort((a, b) => a.z - b.z);
-        return all;
+    function updatePlayheadUI() {
+        el.playhead.style.left = `${currentTime * PX_PER_SEC}px`;
+        el.time.textContent = `${fmtTime(currentTime)} / ${fmtTime(contentEnd())}`;
     }
 
-    function renderItems() {
-        el.vp.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${pan.zoom})`);
-        el.gridPat.setAttribute('patternTransform', `translate(${pan.x} ${pan.y}) scale(${pan.zoom})`);
-        el.itemsG.innerHTML = orderedItems().map(({ kind, item }) => {
-            if (kind === 'arrow') return `<g class="pm-arrow" data-arrow="${item.id}">${arrowMarkup(item, FONT, selected?.type === 'arrow' && selected.id === item.id)}</g>`;
-            return `<g class="pm-shape" data-shape="${item.id}">${shapeMarkup(item, FONT)}</g>`;
+    function syncInspector() {
+        const c = selectedClip(), kind = c ? clipKind(c) : null;
+        const vis = !!c && isVisual(c);
+        const off = !c || exporting;
+        el.start.disabled = off;
+        el.dur.disabled = off;
+        el.del.disabled = off;
+        [el.scale, el.x, el.y, el.fit, el.zoomBtn, el.front, el.back].forEach(n => { n.disabled = off || !vis; });
+        el.mute.disabled = off || (kind !== 'video' && kind !== 'audio');
+
+        if (c) {
+            el.start.value = c.start.toFixed(1);
+            el.dur.value = c.duration.toFixed(1);
+            el.scale.value = vis ? Math.round(c.scale * 100) : '';
+            el.x.value = vis ? Math.round(c.x * 100) : '';
+            el.y.value = vis ? Math.round(c.y * 100) : '';
+            el.mute.textContent = c.muted ? 'Unmute' : 'Mute';
+            el.mute.classList.toggle('btn-primary', c.muted);
+            el.mute.classList.toggle('btn-outline', !c.muted);
+            el.zoomBtn.classList.toggle('btn-primary', !!c.zoom);
+            el.zoomBtn.classList.toggle('btn-outline', !c.zoom);
+        } else {
+            [el.start, el.dur, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
+            el.mute.textContent = 'Mute';
+            el.mute.classList.remove('btn-primary'); el.mute.classList.add('btn-outline');
+            el.zoomBtn.classList.remove('btn-primary'); el.zoomBtn.classList.add('btn-outline');
+        }
+
+        if (kind === 'anim' && !exporting) {
+            el.animLbl.textContent = c.animName;
+            el.animParams.disabled = false;
+            if (el.animParams.value !== c.paramsText) el.animParams.value = c.paramsText;
+        } else {
+            el.animLbl.textContent = 'Parameters';
+            el.animParams.disabled = true;
+            el.animParams.value = '';
+        }
+
+        el.zoomBar.hidden = !(vis && c?.zoom && !exporting);
+        if (vis && c?.zoom) {
+            el.zStart.value = c.zoom.start.toFixed(1);
+            el.zDur.value = c.zoom.duration.toFixed(1);
+            el.zScale.value = Math.round(c.zoom.scale * 100);
+            el.zX.value = Math.round(c.zoom.x * 100);
+            el.zY.value = Math.round(c.zoom.y * 100);
+        }
+
+        el.ttsGen.disabled = generatingTts || exporting || !ttsCues.length;
+        el.play.textContent = playing ? 'Pause' : 'Play';
+        el.play.disabled = exporting || generatingTts || !clips.length;
+        el.stop.disabled = exporting || generatingTts || !clips.length;
+        el.exportBtn.textContent = exporting ? 'Cancel' : 'Render MP4';
+        el.exportBtn.className = 'btn btn-sm ' + (exporting ? 'btn-danger' : 'btn-primary');
+        el.exportBtn.disabled = generatingTts || (!clips.length && !exporting);
+    }
+
+    function renderAssets() {
+        if (!assets.length) {
+            el.assets.innerHTML = '<div class="list-empty">Add images, videos, or audio below.</div>';
+            return;
+        }
+        el.assets.innerHTML = assets.map(a => {
+            const icon = a.kind === 'video' ? '▶' : a.kind === 'audio' ? '♪' : '◼';
+            return `<div class="file-item" data-asset="${a.id}" title="Click to add ${esc(a.name)} to timeline">` +
+                `<span style="color:var(--teal-700);font-weight:700;margin-right:4px">${icon}</span>` +
+                `${esc(a.name)} <span style="opacity:.65">(${a.duration.toFixed(1)}s)</span></div>`;
         }).join('');
     }
 
-    function renderOverlay() {
-        let ov = '';
-        const singleId = singleShapeId();
-        const selShape = singleId ? shapeById(singleId) : null;
-        if (selected?.type === 'shapes' && drag?.mode !== 'connect') {
-            for (const id of selected.ids) {
-                const s = shapeById(id);
-                if (!s) continue;
-                const x = s.x - s.w / 2 - 4, y = s.y - s.h / 2 - 4;
-                const w = s.w + 8, h = s.h + 8;
-                ov += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="none" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
-            }
-            if (selShape) {
-                const x = selShape.x - selShape.w / 2 - 4, y = selShape.y - selShape.h / 2 - 4;
-                const w = selShape.w + 8, h = selShape.h + 8;
-                [
-                    ['tl', x,     y,     'nwse-resize'],
-                    ['tr', x + w, y,     'nesw-resize'],
-                    ['bl', x,     y + h, 'nesw-resize'],
-                    ['br', x + w, y + h, 'nwse-resize']
-                ].forEach(([c, hx, hy, cur]) => {
-                    ov += `<rect data-resize="${c}" x="${hx - 6}" y="${hy - 6}" width="12" height="12" rx="2" fill="#008282" stroke="#FFFFFF" stroke-width="1.5" style="cursor:${cur}"/>`;
+    function renderTimeline() {
+        const end = timelineEnd();
+        const width = Math.max(el.tlScroll.clientWidth || 600, end * PX_PER_SEC);
+        el.tlInner.style.width = `${width}px`;
+
+        let rHtml = '';
+        for (let s = 0; s <= end; s++) {
+            const x = s * PX_PER_SEC;
+            const major = s % 5 === 0;
+            rHtml += `<div style="position:absolute;left:${x}px;bottom:0;width:1px;height:${major ? 10 : 5}px;background:${major ? 'var(--teal-700)' : 'var(--border)'};pointer-events:none"></div>`;
+            if (major) rHtml += `<span style="position:absolute;left:${x + 4}px;top:2px;font-size:.625rem;font-weight:600;color:var(--text-muted);pointer-events:none">${s}s</span>`;
+        }
+        for (const q of ttsCues) {
+            const x = q.time * PX_PER_SEC;
+            rHtml += `<div title="${esc(fmtTime(q.time) + ' · ' + q.text)}" style="position:absolute;left:${x - 4}px;bottom:0;width:8px;height:8px;border-radius:50%;background:var(--amber);border:1px solid var(--ink)"></div>`;
+        }
+        el.ruler.innerHTML = rHtml;
+
+        const ordered = [...clips].sort((a, b) => b.layer - a.layer);
+        if (!ordered.length) {
+            el.tracks.innerHTML = '<div class="hint" style="padding:18px 14px;font-size:.75rem">Upload media or click an animation on the left to place it on the timeline.</div>';
+        } else {
+            el.tracks.innerHTML = ordered.map(c => {
+                const kind = clipKind(c), a = assetOf(c);
+                const sel = c.id === selectedId;
+                const left = c.start * PX_PER_SEC, w = Math.max(22, c.duration * PX_PER_SEC);
+                const bg = sel ? 'var(--teal-900)' : kind === 'video' ? 'var(--teal-100)' : kind === 'audio' ? '#E4F7F6' : kind === 'anim' ? 'var(--surface-in)' : '#FDF3DC';
+                const bd = sel ? 'var(--amber)' : kind === 'image' ? 'var(--amber)' : kind === 'anim' ? 'var(--teal-900)' : 'var(--teal-700)';
+                const fg = sel ? '#fff' : 'var(--ink)';
+                const prefix = kind === 'audio' ? '♪ ' : kind === 'anim' ? '✦ ' : '';
+                const label = kind === 'anim' ? c.animName : (a?.name || 'Clip');
+                const zMark = c.zoom ? ' 🔍' : '';
+                return `<div style="position:relative;height:26px">` +
+                    `<div data-clip="${c.id}" style="position:absolute;left:${left}px;width:${w}px;height:26px;background:${bg};border:1.5px solid ${bd};border-radius:5px;color:${fg};font-size:.75rem;font-weight:600;display:flex;align-items:center;padding:0 8px;cursor:grab;overflow:hidden;white-space:nowrap">` +
+                    `<span data-trim="l" style="position:absolute;left:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
+                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s)${zMark}</span>` +
+                    `<span data-trim="r" style="position:absolute;right:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
+                    `</div></div>`;
+            }).join('');
+        }
+        updatePlayheadUI();
+        syncInspector();
+    }
+
+    function seekTo(t) {
+        currentTime = Math.max(0, t);
+        syncAllMedia(false);
+        drawCanvas();
+        updatePlayheadUI();
+    }
+
+    // ── Adding media, animations & timeline clips ────────────────────────
+    function loadAssetFile(file) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            if (file.type.startsWith('video/')) {
+                const v = document.createElement('video');
+                v.preload = 'auto'; v.playsInline = true; v.muted = true;
+                v.onloadedmetadata = () => resolve({
+                    id: uid('m'), name: file.name, kind: 'video', url,
+                    w: v.videoWidth || W, h: v.videoHeight || H,
+                    duration: Math.max(0.5, Number.isFinite(v.duration) ? v.duration : 5)
                 });
-            }
-        }
-        const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
-        if (selArrow) {
-            const route = arrowRoute(selArrow);
-            if (route) {
-                const { pts } = route;
-                for (let i = 0; i < pts.length - 1; i++) {
-                    const a = pts[i], b = pts[i + 1];
-                    if (Math.hypot(b.x - a.x, b.y - a.y) < 22) continue;
-                    const hx = (a.x + b.x) / 2, hy = (a.y + b.y) / 2;
-                    ov += `<circle class="pm-seg" data-seg="${i}" cx="${hx}" cy="${hy}" r="4.5" fill="#FFFFFF" stroke="#E1A01E" stroke-width="1.8" title="Drag segment or click to add bend point"/>`;
-                }
-                (selArrow.points || []).forEach((p, idx) => {
-                    ov += `<circle class="pm-pt" data-pt="${idx}" cx="${p.x}" cy="${p.y}" r="5.5" fill="#008282" stroke="#FFFFFF" stroke-width="1.8" title="Drag to move · Double-click or right-click to remove"/>`;
+                v.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
+                v.src = url;
+            } else if (file.type.startsWith('audio/')) {
+                const au = document.createElement('audio');
+                au.preload = 'auto';
+                au.onloadedmetadata = () => resolve({
+                    id: uid('m'), name: file.name, kind: 'audio', url,
+                    w: 0, h: 0,
+                    duration: Math.max(0.5, Number.isFinite(au.duration) ? au.duration : 5)
                 });
+                au.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
+                au.src = url;
+            } else {
+                const img = new Image();
+                img.onload = () => resolve({
+                    id: uid('m'), name: file.name, kind: 'image', url, img,
+                    w: img.naturalWidth || 800, h: img.naturalHeight || 600,
+                    duration: 5
+                });
+                img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
+                img.src = url;
             }
-        }
-
-        if (drag?.mode === 'box') {
-            const bx = Math.min(drag.x1, drag.x2), by = Math.min(drag.y1, drag.y2);
-            const bw = Math.abs(drag.x2 - drag.x1), bh = Math.abs(drag.y2 - drag.y1);
-            ov += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="rgba(0,130,130,0.08)" stroke="#008282" stroke-width="1.5" stroke-dasharray="4,3" style="pointer-events:none"/>`;
-        }
-
-        if (drag?.mode === 'connect') {
-            const s1 = shapeById(drag.from);
-            const s2 = drag.targetId ? shapeById(drag.targetId) : null;
-            if (s1) {
-                const p1 = cardinalAnchor(s1, drag.fromSide);
-                let route;
-                if (s2 && drag.toSide) {
-                    const p2 = cardinalAnchor(s2, drag.toSide);
-                    const opp = doc.arrows.find(o => o.from === s2.id && o.to === s1.id);
-                    route = buildOrthoPoints(s1, drag.fromSide, p1, s2, drag.toSide, p2, [], opp ? 20 : 0);
-                } else {
-                    const [ex1] = SIDE_VEC[drag.fromSide];
-                    const side2 = ex1 !== 0
-                        ? (Math.abs(drag.x2 - p1.x) >= 20 ? (drag.x2 >= p1.x ? 'L' : 'R') : (drag.y2 >= p1.y ? 'T' : 'B'))
-                        : (Math.abs(drag.y2 - p1.y) >= 20 ? (drag.y2 >= p1.y ? 'T' : 'B') : (drag.x2 >= p1.x ? 'L' : 'R'));
-                    route = buildOrthoPoints(s1, drag.fromSide, p1, null, side2, { x: drag.x2, y: drag.y2 }, [], 0);
-                }
-                ov += `<g style="pointer-events:none;opacity:0.88">${arrowStyleSvg(route.pts, arrowStyle, false, '', 'h', FONT, route.mx, route.my)}</g>`;
-            }
-        }
-
-        const portTargets = new Map();
-        const addPortShape = (s, activeSide) => { if (s) portTargets.set(s.id, { s, activeSide }); };
-        if (drag?.mode === 'connect') {
-            addPortShape(shapeById(drag.from), drag.fromSide);
-            if (drag.targetId) addPortShape(shapeById(drag.targetId), drag.toSide);
-        } else if (drag?.mode !== 'box') {
-            addPortShape(selShape, null);
-            if (hoveredId) addPortShape(shapeById(hoveredId), null);
-            if (connectFrom) addPortShape(shapeById(connectFrom), null);
-        }
-        portTargets.forEach(({ s, activeSide }) => {
-            SIDES.forEach(side => {
-                const p = cardinalAnchor(s, side);
-                const act = side === activeSide;
-                ov += `<circle class="pm-port" data-port="${s.id}" data-side="${side}" cx="${p.x}" cy="${p.y}" r="${act ? 6.5 : 5}" fill="${act ? '#E1A01E' : '#FFFFFF'}" stroke="${act ? '#012D2C' : '#008282'}" stroke-width="2"${drag?.mode === 'connect' ? ' style="pointer-events:none"' : ''}/>`;
-            });
         });
-
-        el.overlayG.innerHTML = ov;
-        syncToolbar();
     }
 
-    function draw() {
-        renderItems();
-        renderOverlay();
+    function addClipFromAsset(asset) {
+        const overlapping = clips.some(c => isVisual(c) && currentTime >= c.start && currentTime < c.start + c.duration);
+        const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
+        const clip = {
+            id: uid('c'), kind: asset.kind, assetId: asset.id,
+            start: snapT(currentTime),
+            duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
+            x: 0.5, y: 0.5,
+            scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
+            layer: maxLayer + 1,
+            muted: false,
+            zoom: null,
+            mediaEl: null, audioNode: null
+        };
+        if (asset.kind === 'video' || asset.kind === 'audio') {
+            const m = document.createElement(asset.kind);
+            m.preload = 'auto';
+            if (asset.kind === 'video') m.playsInline = true;
+            m.src = asset.url;
+            m.onseeked = () => { if (!playing && !exporting) drawCanvas(); };
+            m.onloadeddata = () => { if (!playing && !exporting) drawCanvas(); };
+            clip.mediaEl = m;
+        }
+        clips.push(clip);
+        selectedId = clip.id;
+        renderTimeline();
+        seekTo(clip.start);
     }
 
-    function syncToolbar() {
-        const title = (doc.name || '').trim();
-        el.titleView.textContent = title || 'Untitled Process';
-        el.titleView.classList.toggle('placeholder', !title);
-        const items = selectedItemsList();
-        const hasSel = items.length > 0;
-        const singleShape = singleShapeId() ? shapeById(singleShapeId()) : null;
-        const selArrow = selected?.type === 'arrow' ? arrowById(selected.id) : null;
-
-        el.del.disabled = !hasSel;
-        el.editTextBtn.disabled = !(singleShape || selArrow);
-        el.front.disabled = !hasSel;
-        el.back.disabled = !hasSel;
-        el.select.classList.toggle('btn-primary', selectMode);
-        el.select.classList.toggle('btn-outline', !selectMode);
-        el.connect.classList.toggle('btn-primary', connectMode);
-        el.connect.classList.toggle('btn-outline', !connectMode);
-        el.svg.style.cursor = selectMode ? 'crosshair' : '';
-
-        const curCol = selected?.type === 'shapes' && items[0] ? items[0].color : activeColor;
-        const curStyle = selArrow ? selArrow.style : arrowStyle;
-        const curDir = items[0]?.textDir || 'h';
-        root.querySelectorAll('[data-color]').forEach(b => b.classList.toggle('on', b.dataset.color === curCol));
-        root.querySelectorAll('[data-astyle]').forEach(b => b.classList.toggle('on', b.dataset.astyle === curStyle));
-        root.querySelectorAll('[data-tdir]').forEach(b => b.classList.toggle('on', b.dataset.tdir === curDir));
+    function addAnimClip(spec) {
+        const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
+        const clip = {
+            id: uid('c'), kind: 'anim', animType: spec.type, animName: spec.name, paramsText: spec.params,
+            start: snapT(currentTime), duration: spec.duration,
+            x: 0.5, y: 0.5, scale: 1, layer: maxLayer + 1,
+            muted: false, zoom: null, mediaEl: null, audioNode: null
+        };
+        clips.push(clip);
+        selectedId = clip.id;
+        renderTimeline();
+        seekTo(clip.start);
     }
 
-    const toWorld = e => {
-        const r = el.svg.getBoundingClientRect();
-        return { x: (e.clientX - r.left - pan.x) / pan.zoom, y: (e.clientY - r.top - pan.y) / pan.zoom };
+    el.addMedia.onclick = () => el.fileIn.click();
+    el.fileIn.onchange = async () => {
+        const files = [...(el.fileIn.files || [])];
+        el.fileIn.value = '';
+        for (const f of files) {
+            try { assets.push(await loadAssetFile(f)); }
+            catch (e) { toast(e.message, true); }
+        }
+        renderAssets();
+    };
+    el.assets.onclick = e => {
+        const item = e.target.closest('[data-asset]');
+        if (!item || exporting) return;
+        const a = assets.find(x => x.id === item.dataset.asset);
+        if (a) addClipFromAsset(a);
+    };
+    el.anims.onclick = e => {
+        const item = e.target.closest('[data-anim]');
+        if (!item || exporting) return;
+        const spec = ANIMS.find(x => x.type === item.dataset.anim);
+        if (spec) addAnimClip(spec);
+    };
+    el.animParams.oninput = () => {
+        const c = selectedClip();
+        if (c?.kind === 'anim') { c.paramsText = el.animParams.value; drawCanvas(); }
     };
 
-    // ── Inline text editor (shapes & arrows) ─────────────────────────────
-    function editText(kind, id) {
-        root.querySelector('.pm-inline-edit')?.remove();
-        let x, y, w, h, val, commit;
-        if (kind === 'shape') {
-            const s = shapeById(id); if (!s) return;
-            x = s.x; y = s.y; w = Math.max(120, s.w * pan.zoom); h = Math.max(38, s.h * 0.65 * pan.zoom);
-            val = s.label || '';
-            commit = v => { if (v !== s.label) { pushUndo(); s.label = v; scheduleSave(); } };
+    // ── Canvas drag (move, proportional resize, zoom target aim) ─────────
+    const toCanvasPt = e => {
+        const r = el.canvas.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
+    };
+
+    el.canvas.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || exporting || playing) return;
+        const pt = toCanvasPt(e);
+        const sel = selectedClip();
+        if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
+            if (sel.zoom && Math.hypot(pt.x - sel.zoom.x * W, pt.y - sel.zoom.y * H) <= 22) {
+                canvasDrag = { mode: 'zoomTarget', clip: sel };
+                return;
+            }
+            const { cx, cy, w, h } = clipRect(sel, currentTime);
+            const x = cx - w / 2, y = cy - h / 2;
+            const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+            if (corners.some(([hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 18)) {
+                canvasDrag = { mode: 'scale', clip: sel, cx, cy, startDist: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), origScale: sel.scale };
+                return;
+            }
+        }
+        const hit = clips
+            .filter(c => isVisual(c) && currentTime >= c.start && currentTime < c.start + c.duration)
+            .sort((a, b) => b.layer - a.layer)
+            .find(c => {
+                const { cx, cy, w, h } = clipRect(c, currentTime);
+                return pt.x >= cx - w / 2 && pt.x <= cx + w / 2 && pt.y >= cy - h / 2 && pt.y <= cy + h / 2;
+            });
+        if (hit) {
+            selectedId = hit.id;
+            if (hit.kind === 'anim') setSideTab('anim');
+            canvasDrag = { mode: 'move', clip: hit, startX: pt.x, startY: pt.y, origX: hit.x, origY: hit.y };
+            renderTimeline();
+            drawCanvas();
         } else {
-            const a = arrowById(id); if (!a) return;
-            const route = arrowRoute(a); if (!route) return;
-            x = route.mx; y = route.my; w = 140; h = 28;
-            val = a.label || '';
-            commit = v => { if (v !== a.label) { pushUndo(); a.label = v; scheduleSave(); } };
+            selectedId = null;
+            renderTimeline();
+            drawCanvas();
         }
-        const sx = x * pan.zoom + pan.x, sy = y * pan.zoom + pan.y;
-        const inp = document.createElement(kind === 'shape' ? 'textarea' : 'input');
-        inp.className = 'pm-inline-edit';
-        inp.value = val;
-        inp.style.left = `${Math.max(8, sx - w / 2)}px`;
-        inp.style.top = `${Math.max(8, sy - h / 2)}px`;
-        inp.style.width = `${w}px`;
-        inp.style.height = `${h}px`;
-        el.wrap.appendChild(inp);
-        inp.focus(); inp.select();
+    });
 
-        let done = false;
-        const finish = save => {
-            if (done) return; done = true;
-            if (save) commit(inp.value.trim());
-            inp.remove(); draw();
-        };
-        inp.onblur = () => finish(true);
-        inp.onkeydown = e => {
-            if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-            else if (e.key === 'Enter' && (kind === 'arrow' || !e.shiftKey)) { e.preventDefault(); finish(true); }
-        };
-    }
+    // ── Timeline pointer interactions (scrub, move, trim) ────────────────
+    el.tlInner.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || exporting) return;
+        const r = el.tlInner.getBoundingClientRect();
+        const tAt = cx => Math.max(0, (cx - r.left) / PX_PER_SEC);
 
-    // ── Canvas pointer events ────────────────────────────────────────────
-    function addArrow(fromId, toId, fromSide = '', toSide = '') {
-        if (!fromId || !toId || fromId === toId) return;
-        if (doc.arrows.some(a => a.from === fromId && a.to === toId && (a.fromSide || '') === fromSide && (a.toSide || '') === toSide)) {
-            return toast('Those connecting points are already linked.', true);
-        }
-        pushUndo();
-        const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
-        const a = { id: uid('a'), from: fromId, to: toId, fromSide, toSide, style: arrowStyle, label: '', points: [], textDir: 'h', z: maxZ + 1 };
-        doc.arrows.push(a);
-        selected = { type: 'arrow', id: a.id };
-        scheduleSave(); draw();
-    }
-
-    el.svg.addEventListener('pointerdown', e => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        const pt = toWorld(e);
-        const ptIdx = e.target.closest('[data-pt]')?.dataset.pt;
-        const segIdxStr = e.target.closest('[data-seg]')?.dataset.seg;
-        const portEl = e.target.closest('[data-port]');
-        const portId = portEl?.dataset.port, portSide = portEl?.dataset.side;
-        const resCorner = e.target.closest('[data-resize]')?.dataset.resize;
-        const shId = e.target.closest('[data-shape]')?.dataset.shape;
-        const arId = e.target.closest('[data-arrow]')?.dataset.arrow;
-
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
-            document.activeElement.blur();
-        }
-
-        if (ptIdx != null && selected?.type === 'arrow') {
-            drag = { mode: 'arrowPt', id: selected.id, idx: parseInt(ptIdx, 10), moved: false };
-            return;
-        }
-        if (segIdxStr != null && selected?.type === 'arrow') {
-            const segIdx = parseInt(segIdxStr, 10);
-            const a = arrowById(selected.id);
-            const route = a && arrowRoute(a);
-            if (!route) return;
-            const pA = route.pts[segIdx], pB = route.pts[segIdx + 1];
-            drag = { mode: 'arrowSeg', id: selected.id, segIdx, horiz: pA.y === pB.y, pA, pB, startX: pt.x, startY: pt.y, moved: false };
-            return;
-        }
-        if (portId) {
-            const s = shapeById(portId);
-            if (!s) return;
-            const fromSide = portSide || anchorSide(s, pt.x, pt.y);
-            const p1 = cardinalAnchor(s, fromSide);
-            drag = { mode: 'connect', from: s.id, fromSide, x1: p1.x, y1: p1.y, x2: p1.x, y2: p1.y, targetId: null, toSide: null };
-            renderOverlay(); return;
-        }
-        if (resCorner && singleShapeId()) {
-            const s = shapeById(singleShapeId());
-            if (!s) return;
-            const origLeft = s.x - s.w / 2, origRight = s.x + s.w / 2;
-            const origTop = s.y - s.h / 2, origBottom = s.y + s.h / 2;
-            drag = {
-                mode: 'resize', id: s.id, corner: resCorner, moved: false,
-                fixedX: (resCorner === 'tl' || resCorner === 'bl') ? origRight : origLeft,
-                fixedY: (resCorner === 'tl' || resCorner === 'tr') ? origBottom : origTop
+        const trimEl = e.target.closest('[data-trim]');
+        const clipEl = e.target.closest('[data-clip]');
+        if (clipEl) {
+            const c = clips.find(x => x.id === clipEl.dataset.clip);
+            if (!c) return;
+            selectedId = c.id;
+            if (c.kind === 'anim') setSideTab('anim');
+            if (playing) pause();
+            if (currentTime < c.start || currentTime >= c.start + c.duration) currentTime = c.start;
+            tlDrag = {
+                mode: trimEl ? (trimEl.dataset.trim === 'l' ? 'trimL' : 'trimR') : 'move',
+                clip: c, startClientX: e.clientX, origStart: c.start, origDur: c.duration
             };
+            renderTimeline();
+            seekTo(currentTime);
             return;
         }
-        if (shId) {
-            if (connectMode) {
-                if (!connectFrom) { connectFrom = shId; selected = { type: 'shapes', ids: new Set([shId]) }; renderOverlay(); }
-                else if (connectFrom !== shId) { addArrow(connectFrom, shId); connectFrom = null; connectMode = false; draw(); }
-                return;
-            }
-            const wasArrow = selected?.type === 'arrow';
-            if (e.ctrlKey || e.metaKey) {
-                const ids = new Set(selShapeIds() || []);
-                if (ids.has(shId)) ids.delete(shId); else ids.add(shId);
-                selected = ids.size ? { type: 'shapes', ids } : null;
-                if (wasArrow) renderItems();
-                renderOverlay();
-                return;
-            }
-            if (!isShapeSel(shId)) selected = { type: 'shapes', ids: new Set([shId]) };
-            const origShapes = new Map();
-            for (const id of selected.ids) {
-                const sh = shapeById(id);
-                if (sh) origShapes.set(id, { x: sh.x, y: sh.y });
-            }
-            const origArrowPts = new Map();
-            for (const a of doc.arrows) {
-                if (a.points?.length && selected.ids.has(a.from) && selected.ids.has(a.to)) {
-                    origArrowPts.set(a.id, a.points.map(p => ({ x: p.x, y: p.y })));
-                }
-            }
-            drag = { mode: 'move', startX: pt.x, startY: pt.y, lastDx: 0, lastDy: 0, origShapes, origArrowPts, moved: false };
-            if (wasArrow) renderItems();
-            renderOverlay();
-            return;
-        }
-        if (arId) {
-            selected = { type: 'arrow', id: arId };
-            draw();
-            return;
-        }
-        const wasArrow = selected?.type === 'arrow';
-        connectFrom = null;
-        if (selectMode || e.shiftKey) {
-            const baseIds = (e.ctrlKey || e.metaKey) ? new Set(selShapeIds() || []) : new Set();
-            selected = baseIds.size ? { type: 'shapes', ids: baseIds } : null;
-            drag = { mode: 'box', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, baseIds };
-            if (wasArrow) renderItems();
-            renderOverlay();
-            return;
-        }
-        selected = null;
-        drag = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
-        if (wasArrow) renderItems();
-        renderOverlay();
-    });
-
-    el.svg.addEventListener('dblclick', e => {
-        const ptEl = e.target.closest('[data-pt]');
-        if (ptEl && selected?.type === 'arrow') {
-            const idx = parseInt(ptEl.dataset.pt, 10);
-            const a = arrowById(selected.id);
-            if (a) { pushUndo(); a.points.splice(idx, 1); scheduleSave(); draw(); }
-            return;
-        }
-        const shEl = e.target.closest('[data-shape]');
-        const arEl = e.target.closest('[data-arrow]');
-        if (shEl) editText('shape', shEl.dataset.shape);
-        else if (arEl) editText('arrow', arEl.dataset.arrow);
-    });
-
-    el.svg.addEventListener('contextmenu', e => {
-        const ptEl = e.target.closest('[data-pt]');
-        if (ptEl && selected?.type === 'arrow') {
-            e.preventDefault();
-            const idx = parseInt(ptEl.dataset.pt, 10);
-            const a = arrowById(selected.id);
-            if (a) { pushUndo(); a.points.splice(idx, 1); scheduleSave(); draw(); }
+        if (e.target.closest('#ve-ruler') || e.target === el.tracks) {
+            if (playing) pause();
+            tlDrag = { mode: 'scrub' };
+            seekTo(snapT(tAt(e.clientX)));
         }
     });
-
-    function findTargetShape(pt, excludeId) {
-        let best = null, bestD = Infinity;
-        for (const s of doc.shapes) {
-            if (s.id === excludeId) continue;
-            if (Math.abs(pt.x - s.x) <= s.w / 2 + 16 && Math.abs(pt.y - s.y) <= s.h / 2 + 16) {
-                const d = Math.hypot(pt.x - s.x, pt.y - s.y);
-                if (d < bestD) { bestD = d; best = s; }
-            }
-        }
-        return best;
-    }
 
     const onMove = e => {
         if (!root.isConnected) return;
-        if (!drag) {
-            const sh = e.target.closest?.('[data-shape]')?.dataset.shape || e.target.closest?.('[data-port]')?.dataset.port || null;
-            if (sh !== hoveredId) { hoveredId = sh; renderOverlay(); }
-            return;
-        }
-        if (drag.mode === 'pan') {
-            pan.x = drag.origX + (e.clientX - drag.startX);
-            pan.y = drag.origY + (e.clientY - drag.startY);
-            renderItems(); return;
-        }
-        const pt = toWorld(e);
-        if (drag.mode === 'move') {
-            const dx = snap(pt.x - drag.startX);
-            const dy = snap(pt.y - drag.startY);
-            if (dx !== drag.lastDx || dy !== drag.lastDy) {
-                if (!drag.moved) { pushUndo(); drag.moved = true; }
-                drag.lastDx = dx; drag.lastDy = dy;
-                drag.origShapes.forEach((orig, id) => {
-                    const s = shapeById(id);
-                    if (s) { s.x = orig.x + dx; s.y = orig.y + dy; }
-                });
-                drag.origArrowPts.forEach((pts, id) => {
-                    const a = arrowById(id);
-                    if (a) a.points = pts.map(p => ({ x: p.x + dx, y: p.y + dy }));
-                });
-                draw();
-            }
-        } else if (drag.mode === 'box') {
-            drag.x2 = pt.x; drag.y2 = pt.y;
-            const bx1 = Math.min(drag.x1, drag.x2), by1 = Math.min(drag.y1, drag.y2);
-            const bx2 = Math.max(drag.x1, drag.x2), by2 = Math.max(drag.y1, drag.y2);
-            const ids = new Set(drag.baseIds);
-            if (bx2 - bx1 > 4 || by2 - by1 > 4) {
-                for (const s of doc.shapes) {
-                    if (s.x + s.w / 2 >= bx1 && s.x - s.w / 2 <= bx2 && s.y + s.h / 2 >= by1 && s.y - s.h / 2 <= by2) {
-                        ids.add(s.id);
-                    }
-                }
-            }
-            selected = ids.size ? { type: 'shapes', ids } : null;
-            renderOverlay();
-        } else if (drag.mode === 'resize') {
-            const s = shapeById(drag.id);
-            if (!s) return;
-            const leftSide = drag.corner === 'tl' || drag.corner === 'bl';
-            const topSide = drag.corner === 'tl' || drag.corner === 'tr';
-            const rawW = leftSide ? (drag.fixedX - pt.x) : (pt.x - drag.fixedX);
-            const rawH = topSide ? (drag.fixedY - pt.y) : (pt.y - drag.fixedY);
-            const nw = Math.max(40, snap20(rawW));
-            const nh = Math.max(40, snap20(rawH));
-            if (nw !== s.w || nh !== s.h) {
-                if (!drag.moved) { pushUndo(); drag.moved = true; }
-                s.w = nw; s.h = nh;
-                s.x = leftSide ? drag.fixedX - nw / 2 : drag.fixedX + nw / 2;
-                s.y = topSide ? drag.fixedY - nh / 2 : drag.fixedY + nh / 2;
-                draw();
-            }
-        } else if (drag.mode === 'connect') {
-            const target = findTargetShape(pt, drag.from);
-            if (target) {
-                drag.targetId = target.id;
-                drag.toSide = nearestPort(target, pt);
-                const tp = cardinalAnchor(target, drag.toSide);
-                drag.x2 = tp.x; drag.y2 = tp.y;
+        if (canvasDrag) {
+            const pt = toCanvasPt(e);
+            const c = canvasDrag.clip;
+            if (canvasDrag.mode === 'zoomTarget' && c.zoom) {
+                c.zoom.x = Number(Math.min(1, Math.max(0, pt.x / W)).toFixed(3));
+                c.zoom.y = Number(Math.min(1, Math.max(0, pt.y / H)).toFixed(3));
+            } else if (canvasDrag.mode === 'move') {
+                let nx = canvasDrag.origX + (pt.x - canvasDrag.startX) / W;
+                let ny = canvasDrag.origY + (pt.y - canvasDrag.startY) / H;
+                if (Math.abs(nx - 0.5) < 0.015) nx = 0.5;
+                if (Math.abs(ny - 0.5) < 0.015) ny = 0.5;
+                c.x = Number(nx.toFixed(3));
+                c.y = Number(ny.toFixed(3));
             } else {
-                drag.targetId = null; drag.toSide = null;
-                drag.x2 = snap(pt.x); drag.y2 = snap(pt.y);
+                const dist = Math.hypot(pt.x - canvasDrag.cx, pt.y - canvasDrag.cy);
+                c.scale = Number(Math.max(0.05, Math.min(4, canvasDrag.origScale * (dist / canvasDrag.startDist))).toFixed(3));
             }
-            renderOverlay();
-        } else if (drag.mode === 'arrowPt') {
-            const a = arrowById(drag.id);
-            if (!a || !a.points[drag.idx]) return;
-            const nx = snap(pt.x), ny = snap(pt.y);
-            if (nx !== a.points[drag.idx].x || ny !== a.points[drag.idx].y) {
-                if (!drag.moved) { pushUndo(); drag.moved = true; }
-                a.points[drag.idx].x = nx;
-                a.points[drag.idx].y = ny;
-                draw();
-            }
-        } else if (drag.mode === 'arrowSeg') {
-            const a = arrowById(drag.id);
-            if (!a) return;
-            if (!drag.moved && (Math.abs(pt.x - drag.startX) > 4 || Math.abs(pt.y - drag.startY) > 4)) {
-                pushUndo(); drag.moved = true;
-                if (drag.pA.userIdx >= 0 && drag.pB.userIdx >= 0) {
-                    drag.idxA = drag.pA.userIdx; drag.idxB = drag.pB.userIdx;
+            syncInspector();
+            drawCanvas();
+        } else if (tlDrag) {
+            if (tlDrag.mode === 'scrub') {
+                const r = el.tlInner.getBoundingClientRect();
+                seekTo(snapT((e.clientX - r.left) / PX_PER_SEC));
+            } else {
+                const dt = (e.clientX - tlDrag.startClientX) / PX_PER_SEC;
+                const c = tlDrag.clip, a = assetOf(c);
+                const maxMedia = (a?.kind === 'video' || a?.kind === 'audio') ? a.duration : Infinity;
+                if (tlDrag.mode === 'move') {
+                    c.start = snapT(Math.max(0, tlDrag.origStart + dt));
+                } else if (tlDrag.mode === 'trimR') {
+                    c.duration = snapT(Math.min(maxMedia, Math.max(0.3, tlDrag.origDur + dt)));
                 } else {
-                    const route = arrowRoute(a);
-                    const ins = drag.pA.userIdx >= 0 ? drag.pA.userIdx + 1 : drag.pA.insertAt;
-                    const p1 = { x: snap(drag.pA.x), y: snap(drag.pA.y) };
-                    const p2 = { x: snap(drag.pB.x), y: snap(drag.pB.y) };
-                    if (drag.pA.userIdx >= 0 && drag.pB.userIdx < 0) {
-                        a.points.splice(ins, 0, p2);
-                        drag.idxA = drag.pA.userIdx; drag.idxB = ins;
-                    } else if (drag.pA.userIdx < 0 && drag.pB.userIdx >= 0) {
-                        a.points.splice(drag.pB.userIdx, 0, p1);
-                        drag.idxA = drag.pB.userIdx; drag.idxB = drag.pB.userIdx + 1;
-                    } else if (route && route.pts.length > 2 && drag.segIdx > 0 && drag.segIdx < route.pts.length - 2) {
-                        a.points = route.pts.slice(1, -1).map(p => ({ x: snap(p.x), y: snap(p.y) }));
-                        drag.idxA = drag.segIdx - 1; drag.idxB = drag.segIdx;
-                    } else {
-                        a.points.splice(ins, 0, p1, p2);
-                        drag.idxA = ins; drag.idxB = ins + 1;
-                    }
+                    const end = tlDrag.origStart + tlDrag.origDur;
+                    const ns = snapT(Math.min(end - 0.3, Math.max(0, tlDrag.origStart + dt)));
+                    const nd = snapT(end - ns);
+                    if (nd <= maxMedia) { c.start = ns; c.duration = nd; }
                 }
-            }
-            if (drag.moved && a.points[drag.idxA] && a.points[drag.idxB]) {
-                if (drag.horiz) {
-                    const ny = snap(pt.y);
-                    a.points[drag.idxA].y = ny; a.points[drag.idxB].y = ny;
-                } else {
-                    const nx = snap(pt.x);
-                    a.points[drag.idxA].x = nx; a.points[drag.idxB].x = nx;
-                }
-                draw();
+                renderTimeline();
+                drawCanvas();
             }
         }
     };
-
     const onUp = () => {
-        if (!drag) return;
-        const d = drag; drag = null;
-        if ((d.mode === 'move' || d.mode === 'resize' || d.mode === 'arrowPt' || d.mode === 'arrowSeg') && d.moved) scheduleSave();
-        else if (d.mode === 'box') renderOverlay();
-        else if (d.mode === 'arrowSeg' && !d.moved) {
-            const a = arrowById(d.id);
-            if (a) {
-                pushUndo();
-                a.points = a.points || [];
-                const ins = d.pA.userIdx >= 0 ? d.pA.userIdx + 1 : d.pA.insertAt;
-                a.points.splice(ins, 0, { x: snap((d.pA.x + d.pB.x) / 2), y: snap((d.pA.y + d.pB.y) / 2) });
-                scheduleSave(); draw();
-            }
-        } else if (d.mode === 'connect') {
-            if (d.targetId && d.toSide) addArrow(d.from, d.targetId, d.fromSide, d.toSide);
-            else renderOverlay();
-        }
+        if (canvasDrag) { canvasDrag = null; drawCanvas(); }
+        if (tlDrag) { tlDrag = null; }
     };
-
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
 
-    el.svg.addEventListener('wheel', e => {
-        e.preventDefault();
-        const r = el.svg.getBoundingClientRect();
-        const mx = e.clientX - r.left, my = e.clientY - r.top;
-        const factor = e.deltaY < 0 ? 1.1 : 0.9;
-        const nz = Math.min(3, Math.max(0.3, pan.zoom * factor));
-        pan.x = mx - (mx - pan.x) * (nz / pan.zoom);
-        pan.y = my - (my - pan.y) * (nz / pan.zoom);
-        pan.zoom = nz;
-        renderItems();
-    }, { passive: false });
-
-    // ── Toolbar & banner actions ─────────────────────────────────────────
+    // ── Inspector, tabs & toolbar controls ───────────────────────────────
     root.addEventListener('click', e => {
-        const addBtn = e.target.closest('[data-add]');
-        if (addBtn) {
-            const spec = SHAPES.find(s => s.type === addBtn.dataset.add);
-            if (!spec) return;
-            pushUndo();
-            const r = el.svg.getBoundingClientRect();
-            const cx = snap20((r.width / 2 - pan.x) / pan.zoom + (doc.shapes.length % 5 - 2) * 20);
-            const cy = snap20((r.height / 2 - pan.y) / pan.zoom + (doc.shapes.length % 3 - 1) * 20);
-            const maxZ = Math.max(0, ...orderedItems().map(x => x.z));
-            const s = { id: uid('s'), type: spec.type, x: cx, y: cy, w: spec.w, h: spec.h, color: activeColor, label: spec.label, textDir: 'h', z: maxZ + 1 };
-            doc.shapes.push(s);
-            selected = { type: 'shapes', ids: new Set([s.id]) };
-            scheduleSave(); draw();
-            return;
-        }
-        const colBtn = e.target.closest('[data-color]');
-        if (colBtn) {
-            activeColor = colBtn.dataset.color;
-            if (selected?.type === 'shapes') {
-                const targets = selectedItemsList().filter(s => s.color !== activeColor);
-                if (targets.length) { pushUndo(); targets.forEach(s => { s.color = activeColor; }); scheduleSave(); }
-            }
-            draw(); return;
-        }
-        const stBtn = e.target.closest('[data-astyle]');
-        if (stBtn) {
-            arrowStyle = stBtn.dataset.astyle;
-            if (selected?.type === 'arrow') {
-                const a = arrowById(selected.id);
-                if (a && a.style !== arrowStyle) { pushUndo(); a.style = arrowStyle; scheduleSave(); }
-            }
-            draw(); return;
-        }
-        const dirBtn = e.target.closest('[data-tdir]');
-        if (dirBtn) {
-            const targets = selectedItemsList().filter(it => it.textDir !== dirBtn.dataset.tdir);
-            if (targets.length) {
-                pushUndo(); targets.forEach(it => { it.textDir = dirBtn.dataset.tdir; });
-                scheduleSave(); draw();
-            }
-        }
+        const tBtn = e.target.closest('[data-tab]');
+        if (tBtn) setSideTab(tBtn.dataset.tab);
     });
 
-    el.select.onclick = () => {
-        selectMode = !selectMode;
-        if (selectMode) { connectMode = false; connectFrom = null; }
-        renderOverlay();
+    el.ttsScript.oninput = () => {
+        ttsCues = parseTtsScript(el.ttsScript.value);
+        renderTimeline();
     };
-    el.connect.onclick = () => {
-        connectMode = !connectMode; connectFrom = null;
-        if (connectMode) selectMode = false;
-        renderOverlay();
-    };
-    el.editTextBtn.onclick = () => {
-        const sid = singleShapeId();
-        if (sid) editText('shape', sid);
-        else if (selected?.type === 'arrow') editText('arrow', selected.id);
+    el.ttsRate.onchange = () => updatePlayheadUI();
+    el.ttsVoice.onchange = () => { disposeTtsPlayers(); updatePlayheadUI(); };
+    el.ttsGen.onclick = async () => {
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (await prepareTtsAudio()) toast('Voice audio ready.');
     };
 
+    el.start.onchange = () => { const c = selectedClip(); if (c) { c.start = snapT(parseFloat(el.start.value) || 0); renderTimeline(); seekTo(c.start); } };
+    el.dur.onchange = () => {
+        const c = selectedClip(), a = c && assetOf(c);
+        if (!c) return;
+        const maxMedia = (a?.kind === 'video' || a?.kind === 'audio') ? a.duration : Infinity;
+        c.duration = snapT(Math.min(maxMedia, Math.max(0.3, parseFloat(el.dur.value) || 1)));
+        renderTimeline(); drawCanvas();
+    };
+    el.scale.onchange = () => {
+        const c = selectedClip();
+        if (c) { c.scale = Math.max(0.05, Math.min(4, (parseFloat(el.scale.value) || 100) / 100)); syncInspector(); drawCanvas(); }
+    };
+    el.x.onchange = () => { const c = selectedClip(); if (c) { c.x = (parseFloat(el.x.value) || 0) / 100; drawCanvas(); } };
+    el.y.onchange = () => { const c = selectedClip(); if (c) { c.y = (parseFloat(el.y.value) || 0) / 100; drawCanvas(); } };
+    el.fit.onclick = () => { const c = selectedClip(); if (c) { c.x = 0.5; c.y = 0.5; c.scale = 1; syncInspector(); drawCanvas(); } };
+    el.mute.onclick = () => { const c = selectedClip(); if (c) { c.muted = !c.muted; syncInspector(); syncAllMedia(playing); } };
+
+    el.zoomBtn.onclick = () => {
+        const c = selectedClip();
+        if (!c || !isVisual(c)) return;
+        if (c.zoom) {
+            c.zoom = null;
+        } else {
+            const zStart = (currentTime >= c.start && currentTime < c.start + c.duration) ? snapT(currentTime) : c.start;
+            c.zoom = { start: zStart, duration: snapT(Math.min(3, Math.max(1, c.start + c.duration - zStart))), x: 0.5, y: 0.5, scale: 2 };
+        }
+        renderTimeline(); drawCanvas();
+    };
+    el.zStart.onchange = () => { const c = selectedClip(); if (c?.zoom) { c.zoom.start = snapT(parseFloat(el.zStart.value) || 0); syncInspector(); drawCanvas(); } };
+    el.zDur.onchange = () => { const c = selectedClip(); if (c?.zoom) { c.zoom.duration = snapT(Math.max(0.5, parseFloat(el.zDur.value) || 2)); syncInspector(); drawCanvas(); } };
+    el.zScale.onchange = () => { const c = selectedClip(); if (c?.zoom) { c.zoom.scale = Math.max(1.1, Math.min(4, (parseFloat(el.zScale.value) || 200) / 100)); syncInspector(); drawCanvas(); } };
+    el.zX.onchange = () => { const c = selectedClip(); if (c?.zoom) { c.zoom.x = Math.min(1, Math.max(0, (parseFloat(el.zX.value) || 50) / 100)); drawCanvas(); } };
+    el.zY.onchange = () => { const c = selectedClip(); if (c?.zoom) { c.zoom.y = Math.min(1, Math.max(0, (parseFloat(el.zY.value) || 50) / 100)); drawCanvas(); } };
+
     function reorder(dir) {
-        const items = selectedItemsList();
-        if (!items.length) return;
-        pushUndo();
-        const selSet = new Set(items);
-        const all = orderedItems().map(e => e.item);
-        const rest = all.filter(it => !selSet.has(it));
-        const moved = all.filter(it => selSet.has(it));
-        const next = dir === 'front' ? [...rest, ...moved] : [...moved, ...rest];
-        next.forEach((it, i) => { it.z = i + 1; });
-        scheduleSave(); draw();
+        const c = selectedClip();
+        if (!c) return;
+        const sorted = [...clips].sort((a, b) => a.layer - b.layer);
+        const idx = sorted.indexOf(c);
+        const swap = dir === 'front' ? idx + 1 : idx - 1;
+        if (swap < 0 || swap >= sorted.length) return;
+        [sorted[idx], sorted[swap]] = [sorted[swap], sorted[idx]];
+        sorted.forEach((it, i) => { it.layer = i + 1; });
+        renderTimeline(); drawCanvas();
     }
     el.front.onclick = () => reorder('front');
     el.back.onclick = () => reorder('back');
 
-    function deleteSelected() {
-        const items = selectedItemsList();
-        if (!items.length) return;
-        pushUndo();
-        if (selected.type === 'shapes') {
-            const ids = selected.ids;
-            doc.shapes = doc.shapes.filter(s => !ids.has(s.id));
-            doc.arrows = doc.arrows.filter(a => !ids.has(a.from) && !ids.has(a.to));
-        } else {
-            doc.arrows = doc.arrows.filter(a => a.id !== selected.id);
-        }
-        selected = null;
-        scheduleSave(); draw();
+    function deleteClip() {
+        if (!selectedId || exporting) return;
+        const c = selectedClip();
+        if (c?.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; }
+        clips = clips.filter(x => x.id !== selectedId);
+        selectedId = null;
+        renderTimeline(); drawCanvas();
     }
-    el.del.onclick = deleteSelected;
+    el.del.onclick = deleteClip;
 
-    function copySelected() {
-        const ids = selShapeIds();
-        if (!ids?.size) return;
-        const shapes = [...ids].map(shapeById).filter(Boolean).map(s => JSON.parse(JSON.stringify(s)));
-        if (!shapes.length) return;
-        const arrows = doc.arrows
-            .filter(a => ids.has(a.from) && ids.has(a.to))
-            .map(a => JSON.parse(JSON.stringify(a)));
-        clipboard = { shapes, arrows, offset: 20 };
+    // ── Playback & 1080p MP4 rendering ───────────────────────────────────
+    function pause() {
+        playing = false;
+        cancelAnimationFrame(rafId);
+        syncAllMedia(false);
+        syncInspector();
+        drawCanvas();
     }
 
-    function pasteClipboard() {
-        if (!clipboard?.shapes.length) return;
-        pushUndo();
-        const off = clipboard.offset;
-        clipboard.offset += 20;
-        let maxZ = Math.max(0, ...orderedItems().map(x => x.z));
-        const idMap = new Map();
-        const newIds = new Set();
-        for (const orig of clipboard.shapes) {
-            const nid = uid('s');
-            idMap.set(orig.id, nid);
-            newIds.add(nid);
-            doc.shapes.push({
-                ...JSON.parse(JSON.stringify(orig)),
-                id: nid,
-                x: snap(orig.x + off),
-                y: snap(orig.y + off),
-                z: ++maxZ
-            });
-        }
-        for (const orig of clipboard.arrows) {
-            const from = idMap.get(orig.from), to = idMap.get(orig.to);
-            if (!from || !to) continue;
-            doc.arrows.push({
-                ...JSON.parse(JSON.stringify(orig)),
-                id: uid('a'),
-                from, to,
-                points: (orig.points || []).map(p => ({ x: snap(p.x + off), y: snap(p.y + off) })),
-                z: ++maxZ
-            });
-        }
-        selected = { type: 'shapes', ids: newIds };
-        scheduleSave(); draw();
+    async function play() {
+        if (playing || exporting || generatingTts || !clips.length) return;
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (ttsCues.length && !(await prepareTtsAudio())) return;
+        for (const c of clips) bindClipAudio(c);
+        for (const p of ttsPlayers) bindClipAudio(p);
+        if (speakerGain) speakerGain.gain.value = 1;
+
+        if (currentTime >= contentEnd()) currentTime = 0;
+        playing = true;
+        playOrigin = performance.now() - currentTime * 1000;
+        syncInspector();
+
+        const loop = now => {
+            if (!playing) return;
+            currentTime = (now - playOrigin) / 1000;
+            if (currentTime >= contentEnd()) {
+                currentTime = 0;
+                pause();
+                updatePlayheadUI();
+                return;
+            }
+            syncAllMedia(true);
+            drawCanvas();
+            updatePlayheadUI();
+            rafId = requestAnimationFrame(loop);
+        };
+        rafId = requestAnimationFrame(loop);
     }
 
-    function doUndo() {
-        if (!undoStack.length) return;
-        redoStack.push(snapState());
-        const prev = JSON.parse(undoStack.pop());
-        doc.shapes = prev.shapes; doc.arrows = prev.arrows;
-        selected = null;
-        syncHistoryBtns();
-        scheduleSave(); draw();
-    }
-    function doRedo() {
-        if (!redoStack.length) return;
-        undoStack.push(snapState());
-        const next = JSON.parse(redoStack.pop());
-        doc.shapes = next.shapes; doc.arrows = next.arrows;
-        selected = null;
-        syncHistoryBtns();
-        scheduleSave(); draw();
-    }
-    el.undo.onclick = doUndo;
-    el.redo.onclick = doRedo;
+    el.play.onclick = () => (playing ? pause() : play());
+    el.stop.onclick = () => { if (playing) pause(); seekTo(0); };
 
-    function fitView() {
-        const r = el.svg.getBoundingClientRect();
-        if (!doc.shapes.length || !r.width) { pan = { x: 0, y: 0, zoom: 1 }; draw(); return; }
-        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
-        const pad = 60, w = x2 - x1 + pad * 2, h = y2 - y1 + pad * 2;
-        const z = Math.min(1.2, Math.max(0.3, Math.min(r.width / w, r.height / h)));
-        pan = { zoom: z, x: r.width / 2 - ((x1 + x2) / 2) * z, y: r.height / 2 - ((y1 + y2) / 2) * z };
-        draw();
-    }
-    $('#pm-fit').onclick = fitView;
-
-    // Title rename (matches notes.js)
-    let cancelTitle = false;
-    el.titleView.onclick = () => {
-        el.titleIn.value = doc.name || '';
-        el.titleView.style.display = 'none';
-        el.titleIn.style.display = 'block';
-        el.titleIn.focus(); el.titleIn.select();
-    };
-    el.titleIn.onblur = () => {
-        el.titleIn.style.display = 'none';
-        el.titleView.style.display = '';
-        if (!cancelTitle) {
-            const next = el.titleIn.value.trim() || 'Untitled Process';
-            if (next !== doc.name) { doc.name = next; saveNow(false); }
-        }
-        cancelTitle = false;
-        syncToolbar();
-    };
-    el.titleIn.onkeydown = e => {
-        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
-        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
-    };
-
-    // File operations (New, Open from working directory, Allow folder)
-    $('#pm-new').onclick = async () => {
-        await flushSave();
-        doc = { version: 1, name: 'Untitled Process', savedName: '', shapes: [], arrows: [] };
-        selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
-        undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
-        pan = { x: 0, y: 0, zoom: 1 };
-        await saveNow(false); draw();
-    };
-    el.allow.onclick = () => saveNow(true);
-    el.files.onchange = async () => {
-        const fname = el.files.value;
-        if (!fname) return;
-        try {
-            await flushSave();
-            const dir = await App.Storage.Local.dir(FOLDER, true);
-            const fh = await dir.getFileHandle(fname);
-            const data = JSON.parse(await (await fh.getFile()).text());
-            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process file.');
-            doc = normalizeDoc({ version: 1, name: data.name || fname.replace(/\.json$/i, ''), savedName: fname, shapes: data.shapes, arrows: data.arrows });
-            selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
-            undoStack.length = 0; redoStack.length = 0; syncHistoryBtns();
-            await App.Store.set(STATE_KEY, doc);
-            el.files.blur();
-            fitView();
-        } catch (e) { toast(e.message || 'Could not open file.', true); }
-    };
-
-    // ── Import / Export (JSON, SVG, PNG) ─────────────────────────────────
     function downloadBlob(blob, filename) {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1214,91 +1138,171 @@ export async function render(root, App) {
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
 
-    function buildExportSvg() {
-        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-        doc.shapes.forEach(s => { x1 = Math.min(x1, s.x - s.w / 2); y1 = Math.min(y1, s.y - s.h / 2); x2 = Math.max(x2, s.x + s.w / 2); y2 = Math.max(y2, s.y + s.h / 2); });
-        doc.arrows.forEach(a => (a.points || []).forEach(p => { x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x); y2 = Math.max(y2, p.y); }));
-        if (!doc.shapes.length) { x1 = 0; y1 = 0; x2 = 400; y2 = 300; }
-        const pad = 32, vx = x1 - pad, vy = y1 - pad, vw = Math.max(120, x2 - x1 + pad * 2), vh = Math.max(120, y2 - y1 + pad * 2);
-        const defs = '<defs><marker id="pm-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#005A5A"/></marker></defs>';
-        const bg = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FFFFFF"/>`;
-        const body = orderedItems().map(({ kind, item }) =>
-            kind === 'arrow' ? arrowMarkup(item, 'Arial, Helvetica, sans-serif', false) : shapeMarkup(item, 'Arial, Helvetica, sans-serif')
-        ).join('');
-        return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}">${defs}${bg}${body}</svg>`, w: vw, h: vh };
-    }
+    async function exportMp4() {
+        if (exporting) {
+            exporting = false;
+            cancelAnimationFrame(rafId);
+            if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
+            return;
+        }
+        if (generatingTts) return;
+        if (!clips.length) return toast('Add at least one clip to the timeline first.', true);
+        if (playing) pause();
 
-    $('#pm-exp-json').onclick = () => {
-        const json = JSON.stringify({ version: 1, name: doc.name, shapes: doc.shapes, arrows: doc.arrows }, null, 2);
-        downloadBlob(new Blob([json], { type: 'application/json' }), cleanFile(doc.name) + '.json');
-    };
-    $('#pm-exp-svg').onclick = () => {
-        const { svg } = buildExportSvg();
-        downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), cleanFile(doc.name) + '.svg');
-    };
-    $('#pm-exp-png').onclick = () => {
-        const { svg, w, h } = buildExportSvg();
-        const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-        const img = new Image();
-        img.onload = () => {
-            const scale = 2, c = document.createElement('canvas');
-            c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-            const ctx = c.getContext('2d');
-            ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, w, h);
-            URL.revokeObjectURL(url);
-            c.toBlob(b => b && downloadBlob(b, cleanFile(doc.name) + '.png'), 'image/png');
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); toast('PNG export failed.', true); };
-        img.src = url;
-    };
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') await audioCtx.resume().catch(() => {});
+        if (ttsCues.length && !(await prepareTtsAudio())) return;
 
-    $('#pm-import').onclick = () => el.fileIn.click();
-    el.fileIn.onchange = async () => {
-        const f = el.fileIn.files?.[0];
-        el.fileIn.value = '';
-        if (!f) return;
+        const total = contentEnd();
+        const hasAudio = clips.some(c => (clipKind(c) === 'video' || clipKind(c) === 'audio') && !c.muted) || ttsPlayers.length > 0;
+        const candidates = hasAudio
+            ? [
+                'video/mp4;codecs=avc1.64002A,mp4a.40.2',
+                'video/mp4;codecs=avc1.4D402A,mp4a.40.2',
+                'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+                'video/mp4;codecs=avc1,mp4a.40.2',
+                'video/mp4;codecs=avc1,opus',
+                'video/mp4',
+                'video/webm;codecs=vp9,opus',
+                'video/webm'
+            ]
+            : [
+                'video/mp4;codecs=avc1.64002A',
+                'video/mp4;codecs=avc1.4D402A',
+                'video/mp4;codecs=avc1.42E01E',
+                'video/mp4;codecs=avc1',
+                'video/mp4',
+                'video/webm;codecs=vp9',
+                'video/webm'
+            ];
+        const mimeType = candidates.find(t => window.MediaRecorder?.isTypeSupported(t)) || '';
+        if (!mimeType.includes('mp4')) toast('Browser lacks native MP4 recording — exporting WebM instead.', true);
+
+        exporting = true;
+        currentTime = 0;
+        syncInspector();
+        el.status.textContent = 'Preparing…';
+
+        let canvasStream = null;
         try {
-            const data = JSON.parse(await f.text());
-            if (!Array.isArray(data.shapes) || !Array.isArray(data.arrows)) throw new Error('Invalid process JSON.');
-            pushUndo();
-            doc = normalizeDoc({ version: 1, name: data.name || f.name.replace(/\.json$/i, ''), savedName: '', shapes: data.shapes, arrows: data.arrows });
-            selected = null; selectMode = false; connectMode = false; connectFrom = null; drag = null; hoveredId = null;
-            await saveNow(false);
-            fitView();
-            toast('Process imported.');
-        } catch (e) { toast(e.message || 'Could not import JSON.', true); }
+            if (hasAudio) {
+                exportDest = audioCtx.createMediaStreamDestination();
+                if (speakerGain) speakerGain.gain.value = 0;
+                for (const c of clips) {
+                    bindClipAudio(c);
+                    if (c.audioNode) c.audioNode.gain.connect(exportDest);
+                }
+                for (const p of ttsPlayers) {
+                    bindClipAudio(p);
+                    if (p.audioNode) p.audioNode.gain.connect(exportDest);
+                }
+            }
+
+            syncAllMedia(false);
+            drawCanvas();
+            canvasStream = el.canvas.captureStream(30);
+            const stream = hasAudio && exportDest
+                ? new MediaStream([...canvasStream.getVideoTracks(), ...exportDest.stream.getAudioTracks()])
+                : canvasStream;
+
+            const chunks = [];
+            const rec = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: BITRATE } : { videoBitsPerSecond: BITRATE });
+            activeRecorder = rec;
+            rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+
+            const done = new Promise(res => { rec.onstop = res; });
+            rec.start(250);
+            const t0 = performance.now();
+
+            await new Promise(resolve => {
+                const step = now => {
+                    if (!exporting || !root.isConnected) return resolve(false);
+                    currentTime = (now - t0) / 1000;
+                    if (currentTime >= total) return resolve(true);
+                    syncAllMedia(true);
+                    drawCanvas();
+                    updatePlayheadUI();
+                    el.status.textContent = `Rendering ${Math.min(99, Math.round((currentTime / total) * 100))}%`;
+                    rafId = requestAnimationFrame(step);
+                };
+                rafId = requestAnimationFrame(step);
+            }).then(completed => {
+                for (const c of clips) c.mediaEl?.pause();
+                for (const p of ttsPlayers) p.mediaEl?.pause();
+                if (rec.state !== 'inactive') rec.stop();
+                return done.then(() => completed);
+            }).then(completed => {
+                if (completed && chunks.length) {
+                    const outType = rec.mimeType || mimeType || 'video/mp4';
+                    const ext = outType.includes('mp4') ? 'mp4' : 'webm';
+                    downloadBlob(new Blob(chunks, { type: outType }), `${cleanFile(projectName)}.${ext}`);
+                    toast(`Rendered ${ext.toUpperCase()} ready.`);
+                }
+            });
+        } catch (e) {
+            toast('Render failed: ' + (e.message || e), true);
+        } finally {
+            exporting = false;
+            activeRecorder = null;
+            canvasStream?.getTracks().forEach(t => t.stop());
+            if (exportDest) {
+                for (const c of clips) { try { c.audioNode?.gain.disconnect(exportDest); } catch {} }
+                for (const p of ttsPlayers) { try { p.audioNode?.gain.disconnect(exportDest); } catch {} }
+                exportDest = null;
+            }
+            if (speakerGain) speakerGain.gain.value = 1;
+            el.status.textContent = '';
+            seekTo(0);
+            syncInspector();
+        }
+    }
+    el.exportBtn.onclick = exportMp4;
+
+    // ── Title rename & keyboard shortcuts ────────────────────────────────
+    let cancelTitle = false;
+    el.titleView.onclick = () => {
+        el.titleIn.value = projectName;
+        el.titleView.style.display = 'none';
+        el.titleIn.style.display = 'block';
+        el.titleIn.focus(); el.titleIn.select();
+    };
+    el.titleIn.onblur = () => {
+        el.titleIn.style.display = 'none';
+        el.titleView.style.display = '';
+        if (!cancelTitle) projectName = el.titleIn.value.trim() || 'Untitled Video';
+        cancelTitle = false;
+        el.titleView.textContent = projectName;
+    };
+    el.titleIn.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); el.titleIn.blur(); }
+        else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
     };
 
-    // Keyboard shortcuts
     const onKey = e => {
         if (!root.isConnected) return;
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        const mod = e.ctrlKey || e.metaKey;
-        const key = e.key.toLowerCase();
-        if (mod && key === 'z' && e.shiftKey) { e.preventDefault(); doRedo(); }
-        else if (mod && key === 'z') { e.preventDefault(); doUndo(); }
-        else if (mod && key === 'y') { e.preventDefault(); doRedo(); }
-        else if (mod && key === 's') { e.preventDefault(); saveNow(true); }
-        else if (mod && key === 'c') { e.preventDefault(); copySelected(); }
-        else if (mod && key === 'v') { e.preventDefault(); pasteClipboard(); }
-        else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) { e.preventDefault(); deleteSelected(); } }
-        else if (e.key === 'Enter') {
-            const sid = singleShapeId();
-            if (sid) { e.preventDefault(); editText('shape', sid); }
-            else if (selected?.type === 'arrow') { e.preventDefault(); editText('arrow', selected.id); }
-        }
-        else if (e.key === 'Escape') { selectMode = false; connectMode = false; connectFrom = null; selected = null; draw(); }
+        if (e.key === ' ') { e.preventDefault(); if (!exporting) (playing ? pause() : play()); }
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) { e.preventDefault(); deleteClip(); }
     };
     document.addEventListener('keydown', onKey);
 
-    flushWork = async () => {
+    cleanupWork = async () => {
+        exporting = false;
+        if (playing) pause();
+        if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
-        await flushSave();
+        disposeTtsPlayers();
+        for (const c of clips) { if (c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; } }
+        for (const a of assets) URL.revokeObjectURL(a.url);
+        for (const w of wavCache.values()) URL.revokeObjectURL(w.url);
+        wavCache.clear();
+        try { await audioCtx?.close(); } catch {}
     };
 
-    draw();
-    refreshFileList(false);
+    renderAssets();
+    renderTimeline();
+    drawCanvas();
 }

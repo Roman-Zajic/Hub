@@ -4,12 +4,14 @@ export const meta = { title: 'Video Studio' };
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
    Supports images, videos, audio tracks, screen/mic recording, clip split,
    frame extraction, playback speed, predefined animations, transitions,
-   Piper neural TTS (EN/ES/DE/PL), project persistence, and 1080p MP4 export.
+   Piper neural TTS (EN/ES/DE/PL), full project + asset persistence, and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
 const FOLDER = 'Video Studio';
 const STATE_KEY = 've_active_doc';
+const ASSET_KEY_PREFIX = 've_asset_';
 const W = 1920, H = 1080;
+const SNAP = 20;
 const PX_PER_SEC = 48;
 const BITRATE = 14_000_000;
 const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
@@ -34,7 +36,7 @@ const ANIMS = [
         type: 'zoom',
         name: 'Screen Zoom',
         duration: 1.5,
-        params: 'zoom: 200\nx: 960\ny: 540\nspeed: 2'
+        params: 'zoom: 200\nx: 480\ny: 260\nspeed: 2'
     },
     {
         type: 'border',
@@ -52,8 +54,8 @@ const ANIMS = [
         type: 'title',
         name: 'Title',
         duration: 5,
-        x: 500,
-        y: 929,
+        x: 80,
+        y: 880,
         params: 'title: Step 1 · Project Setup\nsubtitle: Configure your working directory\nbg: #005A5A\naccent: #E1A01E\ncolor: #FFFFFF\nspeed: 0.5'
     },
     {
@@ -72,8 +74,8 @@ const ANIMS = [
         type: 'captions',
         name: 'Captions (TTS)',
         duration: 15,
-        x: 960,
-        y: 960,
+        x: 260,
+        y: 900,
         params: 'bg: rgba(1,45,44,0.86)\ncolor: #FFFFFF\nsize: 38\nradius: 12\nmaxw: 1400'
     }
 ];
@@ -86,6 +88,7 @@ const TRANSITIONS = [
     ['zoomIn', 'Zoom In']
 ];
 
+const snapPx = v => Math.round(v / SNAP) * SNAP;
 const snapT = t => Math.max(0, Math.round(t * 10) / 10);
 const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
 const num = (v, fb) => { const n = parseFloat(v); return Number.isFinite(n) ? n : fb; };
@@ -197,8 +200,8 @@ export async function render(root, App) {
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Playback speed (0.25x - 4x)">Speed <input type="number" id="ve-speed" class="input" min="0.25" max="4" step="0.25" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X <input type="number" id="ve-x" class="input" min="-960" max="2880" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y <input type="number" id="ve-y" class="input" min="-540" max="1620" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Upper-left X coordinate (px)">X <input type="number" id="ve-x" class="input" min="-1920" max="1920" step="20" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Upper-left Y coordinate (px)">Y <input type="number" id="ve-y" class="input" min="-1080" max="1080" step="20" style="width:64px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Trans <select id="ve-trans" class="input" style="width:auto;height:28px;padding:0 6px;font-size:.75rem" disabled>${TRANSITIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
                 </div>
                 <div class="toolbar-sep"></div>
@@ -302,7 +305,7 @@ export async function render(root, App) {
 
     // ── State ────────────────────────────────────────────────────────────
     let projectName = 'Training Video', savedName = '';
-    const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
+    const assets = [];   // { id, name, kind: 'image'|'video'|'audio', file, url, img, w, h, duration, diskSub, diskFile }
     let clips = [];      // { id, kind, assetId, assetName, animType, animName, paramsText, start, duration, offset, speed, x, y, scale, trans, layer, muted, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
@@ -343,7 +346,46 @@ export async function render(root, App) {
     };
     const timelineEnd = () => Math.max(15, Math.ceil(contentEnd() + 3));
 
-    // ── Project serialization, Undo/Redo & Persistence ───────────────────
+    // ── Project serialization, Asset Store, Undo/Redo & Disk Sync ────────
+    async function storeDel(key) {
+        try {
+            const db = await App.Store.getDb();
+            await new Promise((res, rej) => {
+                const req = db.transaction('kv_store', 'readwrite').objectStore('kv_store').delete(key);
+                req.onsuccess = () => res();
+                req.onerror = () => rej(req.error);
+            });
+        } catch { /* ignore */ }
+    }
+
+    async function clearStoredAssetBlobs() {
+        try {
+            const db = await App.Store.getDb();
+            await new Promise(res => {
+                const tx = db.transaction('kv_store', 'readwrite');
+                const store = tx.objectStore('kv_store');
+                const req = store.getAllKeys();
+                req.onsuccess = () => {
+                    for (const k of req.result || []) {
+                        if (String(k).startsWith(ASSET_KEY_PREFIX)) store.delete(k);
+                    }
+                };
+                tx.oncomplete = res;
+                tx.onerror = res;
+            });
+        } catch { /* ignore */ }
+    }
+
+    const serializeAsset = a => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        w: a.w,
+        h: a.h,
+        duration: a.duration,
+        diskFile: a.diskFile || `${a.id}-${cleanFile(a.name)}`
+    });
+
     const serializeClip = c => ({
         id: c.id,
         kind: clipKind(c),
@@ -365,9 +407,10 @@ export async function render(root, App) {
     });
 
     const serializeDoc = () => ({
-        version: 1,
+        version: 2,
         name: projectName,
         savedName,
+        assets: assets.map(serializeAsset),
         clips: clips.map(serializeClip),
         ttsVoice: el.ttsVoice.value,
         ttsRate: el.ttsRate.value,
@@ -405,7 +448,7 @@ export async function render(root, App) {
         return m;
     }
 
-    function hydrateClips(rawClips) {
+    function hydrateClips(rawClips, legacyCenter = false) {
         for (const old of clips) {
             if (old.mediaEl) { old.mediaEl.pause(); old.mediaEl.src = ''; }
         }
@@ -422,8 +465,8 @@ export async function render(root, App) {
                 duration: Math.max(0.3, snapT(num(rc.duration, 4))),
                 offset: Math.max(0, num(rc.offset, 0)),
                 speed: Math.max(0.25, Math.min(4, num(rc.speed, 1))),
-                x: num(rc.x, W / 2),
-                y: num(rc.y, H / 2),
+                x: snapPx(num(rc.x, 0)),
+                y: snapPx(num(rc.y, 0)),
                 scale: Math.max(0.05, Math.min(4, num(rc.scale, 1))),
                 trans: rc.trans || '',
                 layer: num(rc.layer, i + 1),
@@ -436,6 +479,11 @@ export async function render(root, App) {
                 c.assetId = a.id;
                 c.assetName = a.name;
                 c.mediaEl = createClipMedia(c, a);
+            }
+            if (legacyCenter && c.animType !== 'zoom') {
+                const r = clipRect(c);
+                c.x = snapPx(c.x - r.w / 2);
+                c.y = snapPx(c.y - r.h / 2);
             }
             return c;
         });
@@ -493,17 +541,40 @@ export async function render(root, App) {
     async function writeDisk(interactive = false) {
         try {
             const dir = await App.Storage.Local.dir(FOLDER, interactive);
-            const fname = cleanFile(projectName) + '.json';
+            const base = cleanFile(projectName);
+            const fname = base + '.json';
+            const assetsSubName = base + '.assets';
+
+            if (assets.length) {
+                const sub = await dir.getDirectoryHandle(assetsSubName, { create: true });
+                for (const a of assets) {
+                    const df = a.diskFile || `${a.id}-${cleanFile(a.name)}`;
+                    if (a.diskSub === assetsSubName && a.diskFile === df) continue;
+                    if (!a.file) continue;
+                    const afh = await sub.getFileHandle(df, { create: true });
+                    const aw = await afh.createWritable();
+                    await aw.write(a.file);
+                    await aw.close();
+                    a.diskSub = assetsSubName;
+                    a.diskFile = df;
+                }
+            }
+
             if (savedName && savedName !== fname) {
                 try { await dir.removeEntry(savedName); } catch { /* ignore */ }
+                const oldSub = savedName.replace(/\.json$/i, '.assets');
+                if (oldSub !== assetsSubName) {
+                    try { await dir.removeEntry(oldSub, { recursive: true }); } catch { /* ignore */ }
+                }
             }
+
             const fh = await dir.getFileHandle(fname, { create: true });
             const w = await fh.createWritable();
             const doc = serializeDoc();
-            await w.write(JSON.stringify({ version: 1, name: doc.name, clips: doc.clips, ttsVoice: doc.ttsVoice, ttsRate: doc.ttsRate, ttsScript: doc.ttsScript }, null, 2));
+            await w.write(JSON.stringify(doc, null, 2));
             await w.close();
             savedName = fname;
-            await App.Store.set(STATE_KEY, serializeDoc());
+            await App.Store.set(STATE_KEY, doc);
             el.allow.hidden = true;
             await refreshFileList(false);
             return 'Saved to folder';
@@ -531,20 +602,20 @@ export async function render(root, App) {
     }
     const flushSave = async () => { if (saveTimer) await saveNow(false); };
 
-    // ── Screen Zoom & Predefined Animations ──────────────────────────────
+    // ── Screen Zoom & Predefined Animations (upper-left coordinates) ─────
     function parseZoom(c) {
         const p = parseParams(c.paramsText);
         const scale = Math.max(1.05, Math.min(4, num(p.zoom, 200) / 100));
-        const x = Math.min(W, Math.max(0, num(p.x, W / 2)));
-        const y = Math.min(H, Math.max(0, num(p.y, H / 2)));
+        const vw = W / scale, vh = H / scale;
+        const x = snapPx(Math.min(W - vw, Math.max(0, num(p.x, (W - vw) / 2))));
+        const y = snapPx(Math.min(H - vh, Math.max(0, num(p.y, (H - vh) / 2))));
         const speed = Math.max(0.05, num(p.speed, 2));
-        return { scale, x, y, speed };
+        return { scale, x, y, speed, w: vw, h: vh };
     }
 
     function zoomBoxRect(c) {
         const z = parseZoom(c);
-        const w = W / z.scale, h = H / z.scale;
-        return { cx: z.x, cy: z.y, w, h, z };
+        return { x: z.x, y: z.y, w: z.w, h: z.h, cx: z.x + z.w / 2, cy: z.y + z.h / 2, z };
     }
 
     function screenZoomAt(c, t) {
@@ -557,11 +628,8 @@ export async function render(root, App) {
             if (lt < ramp) k = ease(lt / ramp);
             else if (lt > c.duration - ramp) k = ease((c.duration - lt) / ramp);
         }
-        const vw1 = W / z.scale, vh1 = H / z.scale;
-        const vx1 = Math.min(W - vw1, Math.max(0, z.x - vw1 / 2));
-        const vy1 = Math.min(H - vh1, Math.max(0, z.y - vh1 / 2));
-        const vx = vx1 * k, vy = vy1 * k;
-        const vw = W + (vw1 - W) * k;
+        const vx = z.x * k, vy = z.y * k;
+        const vw = W + (z.w - W) * k;
         return { m: W / vw, vx, vy };
     }
 
@@ -612,9 +680,9 @@ export async function render(root, App) {
         const lt = Math.max(0, t - c.start);
         const outro = c.duration - lt < 0.2 ? Math.max(0, (c.duration - lt) / 0.2) : 1;
         const m = measureAnim(c);
-        const { cx, cy, w, h } = rect;
+        const { x, y, w, h } = rect;
+        const cx = x + w / 2, cy = y + h / 2;
         const s = w / m.w;
-        const x = cx - w / 2, y = cy - h / 2;
 
         ctx.save();
         if (c.animType === 'border') {
@@ -738,7 +806,7 @@ export async function render(root, App) {
             baseW = Math.max(16, nw * base * c.scale);
             baseH = Math.max(16, nh * base * c.scale);
         }
-        return { cx: c.x, cy: c.y, w: baseW, h: baseH };
+        return { x: c.x, y: c.y, w: baseW, h: baseH };
     }
 
     function applyTransition(c, rect, t) {
@@ -748,11 +816,12 @@ export async function render(root, App) {
         if (lt >= dur || dur <= 0) return { ...rect, alpha: 1 };
         const u = ease(lt / dur);
         if (c.trans === 'fade') return { ...rect, alpha: u };
-        if (c.trans === 'slideL') return { ...rect, cx: rect.cx + (1 - u) * W * 0.25, alpha: u };
-        if (c.trans === 'slideU') return { ...rect, cy: rect.cy + (1 - u) * H * 0.25, alpha: u };
+        if (c.trans === 'slideL') return { ...rect, x: rect.x + (1 - u) * W * 0.25, alpha: u };
+        if (c.trans === 'slideU') return { ...rect, y: rect.y + (1 - u) * H * 0.25, alpha: u };
         if (c.trans === 'zoomIn') {
             const s = 0.88 + 0.12 * u;
-            return { cx: rect.cx, cy: rect.cy, w: rect.w * s, h: rect.h * s, alpha: u };
+            const nw = rect.w * s, nh = rect.h * s;
+            return { x: rect.x + (rect.w - nw) / 2, y: rect.y + (rect.h - nh) / 2, w: nw, h: nh, alpha: u };
         }
         return { ...rect, alpha: 1 };
     }
@@ -957,7 +1026,7 @@ export async function render(root, App) {
                 const media = c.mediaEl || a?.img;
                 if (media && (!c.mediaEl || c.mediaEl.readyState >= 2)) {
                     ctx.globalAlpha = tr.alpha;
-                    ctx.drawImage(media, tr.cx - tr.w / 2, tr.cy - tr.h / 2, tr.w, tr.h);
+                    ctx.drawImage(media, tr.x, tr.y, tr.w, tr.h);
                 }
             }
             ctx.restore();
@@ -968,12 +1037,13 @@ export async function render(root, App) {
         if (canvasDrag?.mode === 'move') {
             const sc = selectedClip();
             if (sc) {
+                const r = clipRect(sc);
                 ctx.save();
                 ctx.strokeStyle = 'rgba(80,193,193,0.75)';
                 ctx.lineWidth = 2;
                 ctx.setLineDash([6, 6]);
-                if (Math.abs(sc.x - W / 2) < 2) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
-                if (Math.abs(sc.y - H / 2) < 2) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); }
+                if (Math.abs((r.x + r.w / 2) - W / 2) < 6) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
+                if (Math.abs((r.y + r.h / 2) - H / 2) < 6) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); }
                 ctx.restore();
             }
         }
@@ -981,8 +1051,7 @@ export async function render(root, App) {
         const sel = selectedClip();
         if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
             if (isZoomClip(sel)) {
-                const { cx, cy, w, h } = zoomBoxRect(sel);
-                const x = cx - w / 2, y = cy - h / 2;
+                const { x, y, w, h, cx, cy } = zoomBoxRect(sel);
                 ctx.save();
                 ctx.strokeStyle = '#E1A01E';
                 ctx.lineWidth = 3;
@@ -1006,8 +1075,7 @@ export async function render(root, App) {
             }
 
             if (clipKind(sel) !== 'anim' && !assetOf(sel)) return;
-            const { cx, cy, w, h } = clipRect(sel);
-            const x = cx - w / 2, y = cy - h / 2;
+            const { x, y, w, h } = clipRect(sel);
             ctx.save();
             ctx.strokeStyle = '#008282';
             ctx.lineWidth = 3;
@@ -1172,14 +1240,15 @@ export async function render(root, App) {
     }
 
     // ── Adding/removing media, recording & timeline clips ────────────────
-    function loadAssetFile(file, fallbackDur = 5) {
+    function loadAssetFile(file, fallbackDur = 5, fixedId = null) {
+        const id = fixedId || uid('m');
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(file);
             if (file.type.startsWith('video/')) {
                 const v = document.createElement('video');
                 v.preload = 'auto'; v.playsInline = true; v.muted = true;
                 v.onloadedmetadata = () => resolve({
-                    id: uid('m'), name: file.name, kind: 'video', url,
+                    id, name: file.name, kind: 'video', file, url,
                     w: v.videoWidth || W, h: v.videoHeight || H,
                     duration: Math.max(0.5, Number.isFinite(v.duration) ? v.duration : fallbackDur)
                 });
@@ -1189,7 +1258,7 @@ export async function render(root, App) {
                 const au = document.createElement('audio');
                 au.preload = 'auto';
                 au.onloadedmetadata = () => resolve({
-                    id: uid('m'), name: file.name, kind: 'audio', url,
+                    id, name: file.name, kind: 'audio', file, url,
                     w: 0, h: 0,
                     duration: Math.max(0.5, Number.isFinite(au.duration) ? au.duration : fallbackDur)
                 });
@@ -1198,7 +1267,7 @@ export async function render(root, App) {
             } else {
                 const img = new Image();
                 img.onload = () => resolve({
-                    id: uid('m'), name: file.name, kind: 'image', url, img,
+                    id, name: file.name, kind: 'image', file, url, img,
                     w: img.naturalWidth || 800, h: img.naturalHeight || 600,
                     duration: 5
                 });
@@ -1208,10 +1277,14 @@ export async function render(root, App) {
         });
     }
 
+    function saveAssetBlob(asset) {
+        if (asset.file) App.Store.set(ASSET_KEY_PREFIX + asset.id, asset.file).catch(() => {});
+    }
+
     function relinkAsset(asset) {
         let linked = false;
         for (const c of clips) {
-            if (c.kind !== 'anim' && !assetOf(c) && c.assetName === asset.name) {
+            if (c.kind !== 'anim' && !assetOf(c) && (c.assetId === asset.id || c.assetName === asset.name)) {
                 c.assetId = asset.id;
                 c.kind = asset.kind;
                 c.mediaEl = createClipMedia(c, asset);
@@ -1225,13 +1298,17 @@ export async function render(root, App) {
         pushUndo();
         const overlapping = clips.some(c => isVisual(c) && !isZoomClip(c) && currentTime >= c.start && currentTime < c.start + c.duration);
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
+        const scale = (asset.kind !== 'audio' && overlapping) ? 0.45 : 1;
+        const base = asset.kind === 'audio' ? 0 : Math.min(W / (asset.w || W), H / (asset.h || H));
+        const cw = (asset.w || W) * base * scale, ch = (asset.h || H) * base * scale;
         const clip = {
             id: uid('c'), kind: asset.kind, assetId: asset.id, assetName: asset.name,
             start: snapT(currentTime),
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
             offset: 0, speed: 1,
-            x: W / 2, y: H / 2,
-            scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
+            x: asset.kind === 'audio' ? 0 : snapPx((W - cw) / 2),
+            y: asset.kind === 'audio' ? 0 : snapPx((H - ch) / 2),
+            scale,
             trans: '', layer: maxLayer + 1,
             muted: false, mediaEl: null, audioNode: null
         };
@@ -1243,7 +1320,7 @@ export async function render(root, App) {
         scheduleSave();
     }
 
-    function removeAsset(id) {
+    async function removeAsset(id) {
         const idx = assets.findIndex(a => a.id === id);
         if (idx < 0) return;
         const [removed] = assets.splice(idx, 1);
@@ -1254,6 +1331,14 @@ export async function render(root, App) {
         clips = clips.filter(c => c.assetId !== id);
         if (selectedId && !clips.some(c => c.id === selectedId)) selectedId = null;
         URL.revokeObjectURL(removed.url);
+        storeDel(ASSET_KEY_PREFIX + id);
+        if (removed.diskSub && removed.diskFile) {
+            try {
+                const dir = await App.Storage.Local.dir(FOLDER, false);
+                const sub = await dir.getDirectoryHandle(removed.diskSub);
+                await sub.removeEntry(removed.diskFile);
+            } catch { /* ignore */ }
+        }
         renderAssets();
         renderTimeline();
         drawCanvas();
@@ -1265,10 +1350,14 @@ export async function render(root, App) {
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
         const start = spec.type === 'captions' ? 0 : snapT(currentTime);
         const duration = spec.type === 'captions' ? Math.max(10, Math.ceil(contentEnd() || spec.duration)) : spec.duration;
+        const temp = { kind: 'anim', animType: spec.type, paramsText: spec.params, scale: 1 };
+        const sz = spec.type === 'zoom' ? { w: W / 2, h: H / 2 } : measureAnim(temp);
         const clip = {
             id: uid('c'), kind: 'anim', assetId: '', assetName: '', animType: spec.type, animName: spec.name, paramsText: spec.params,
             start, duration, offset: 0, speed: 1,
-            x: spec.x ?? W / 2, y: spec.y ?? H / 2, scale: 1, trans: '',
+            x: spec.x ?? snapPx((W - sz.w) / 2),
+            y: spec.y ?? snapPx((H - sz.h) / 2),
+            scale: 1, trans: '',
             layer: maxLayer + 1, muted: false, mediaEl: null, audioNode: null
         };
         clips.push(clip);
@@ -1339,8 +1428,10 @@ export async function render(root, App) {
                 try {
                     const a = await loadAssetFile(file, durSec);
                     assets.push(a);
+                    saveAssetBlob(a);
                     relinkAsset(a);
                     renderAssets();
+                    scheduleSave();
                     toast(`${mode === 'screen' ? 'Screen' : 'Mic'} recording added to Media.`);
                 } catch (err) { toast(err.message, true); }
             };
@@ -1361,10 +1452,12 @@ export async function render(root, App) {
             try {
                 const a = await loadAssetFile(f);
                 assets.push(a);
+                saveAssetBlob(a);
                 relinkAsset(a);
             } catch (e) { toast(e.message, true); }
         }
         renderAssets();
+        if (files.length) scheduleSave();
     };
     el.assets.onclick = e => {
         if (exporting) return;
@@ -1394,7 +1487,7 @@ export async function render(root, App) {
         }
     };
 
-    // ── Canvas drag (move, proportional resize, Screen Zoom target/size) ─
+    // ── Canvas drag (upper-left move, corner resize, Screen Zoom box) ────
     const toCanvasPt = e => {
         const r = el.canvas.getBoundingClientRect();
         return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
@@ -1406,25 +1499,31 @@ export async function render(root, App) {
         const sel = selectedClip();
         if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
             if (isZoomClip(sel)) {
-                const { cx, cy, w, h, z } = zoomBoxRect(sel);
-                const x = cx - w / 2, y = cy - h / 2;
-                const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
-                if (corners.some(([hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 20)) {
-                    canvasDrag = { mode: 'zoomScale', clip: sel, cx, cy, startDist: Math.max(20, Math.hypot(pt.x - cx, pt.y - cy)), origScale: z.scale, moved: false };
+                const { x, y, w, h, z } = zoomBoxRect(sel);
+                const corners = [['tl', x, y], ['tr', x + w, y], ['bl', x, y + h], ['br', x + w, y + h]];
+                const hitC = corners.find(([, hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 20);
+                if (hitC) {
+                    const corner = hitC[0];
+                    const fixedX = (corner === 'tl' || corner === 'bl') ? x + w : x;
+                    const fixedY = (corner === 'tl' || corner === 'tr') ? y + h : y;
+                    canvasDrag = { mode: 'zoomScale', clip: sel, corner, fixedX, fixedY, startDist: Math.max(20, Math.hypot(pt.x - fixedX, pt.y - fixedY)), origScale: z.scale, moved: false };
                     drawCanvas();
                     return;
                 }
                 if (pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h) {
-                    canvasDrag = { mode: 'zoomMove', clip: sel, startX: pt.x, startY: pt.y, origX: z.x, origY: z.y, moved: false };
+                    canvasDrag = { mode: 'zoomMove', clip: sel, startX: pt.x, startY: pt.y, origX: z.x, origY: z.y, w, h, moved: false };
                     drawCanvas();
                     return;
                 }
             } else if (clipKind(sel) === 'anim' || assetOf(sel)) {
-                const { cx, cy, w, h } = clipRect(sel);
-                const x = cx - w / 2, y = cy - h / 2;
-                const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
-                if (corners.some(([hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 18)) {
-                    canvasDrag = { mode: 'scale', clip: sel, cx, cy, startDist: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), origScale: sel.scale, moved: false };
+                const { x, y, w, h } = clipRect(sel);
+                const corners = [['tl', x, y], ['tr', x + w, y], ['bl', x, y + h], ['br', x + w, y + h]];
+                const hitC = corners.find(([, hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) <= 18);
+                if (hitC) {
+                    const corner = hitC[0];
+                    const fixedX = (corner === 'tl' || corner === 'bl') ? x + w : x;
+                    const fixedY = (corner === 'tl' || corner === 'tr') ? y + h : y;
+                    canvasDrag = { mode: 'scale', clip: sel, corner, fixedX, fixedY, baseW1: w / sel.scale, baseH1: h / sel.scale, startDist: Math.max(10, Math.hypot(pt.x - fixedX, pt.y - fixedY)), origScale: sel.scale, moved: false };
                     return;
                 }
             }
@@ -1433,8 +1532,8 @@ export async function render(root, App) {
             .filter(c => isVisual(c) && !isZoomClip(c) && (clipKind(c) === 'anim' || assetOf(c)) && currentTime >= c.start && currentTime < c.start + c.duration)
             .sort((a, b) => b.layer - a.layer)
             .find(c => {
-                const { cx, cy, w, h } = clipRect(c);
-                return pt.x >= cx - w / 2 && pt.x <= cx + w / 2 && pt.y >= cy - h / 2 && pt.y <= cy + h / 2;
+                const { x, y, w, h } = clipRect(c);
+                return pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h;
             });
         if (hit) {
             selectedId = hit.id;
@@ -1484,27 +1583,36 @@ export async function render(root, App) {
         if (canvasDrag) {
             const pt = toCanvasPt(e);
             const c = canvasDrag.clip;
-            if (!canvasDrag.moved && (Math.abs(pt.x - (canvasDrag.startX ?? canvasDrag.cx)) > 3 || Math.abs(pt.y - (canvasDrag.startY ?? canvasDrag.cy)) > 3)) {
+            if (!canvasDrag.moved && (Math.abs(pt.x - (canvasDrag.startX ?? canvasDrag.fixedX)) > 3 || Math.abs(pt.y - (canvasDrag.startY ?? canvasDrag.fixedY)) > 3)) {
                 pushUndo(); canvasDrag.moved = true;
             }
             if (canvasDrag.mode === 'zoomMove') {
-                const nx = Math.min(W, Math.max(0, Math.round(canvasDrag.origX + (pt.x - canvasDrag.startX))));
-                const ny = Math.min(H, Math.max(0, Math.round(canvasDrag.origY + (pt.y - canvasDrag.startY))));
+                const nx = snapPx(Math.min(W - canvasDrag.w, Math.max(0, canvasDrag.origX + (pt.x - canvasDrag.startX))));
+                const ny = snapPx(Math.min(H - canvasDrag.h, Math.max(0, canvasDrag.origY + (pt.y - canvasDrag.startY))));
                 c.paramsText = setParamLine(setParamLine(c.paramsText, 'x', nx), 'y', ny);
             } else if (canvasDrag.mode === 'zoomScale') {
-                const dist = Math.max(20, Math.hypot(pt.x - canvasDrag.cx, pt.y - canvasDrag.cy));
+                const dist = Math.max(20, Math.hypot(pt.x - canvasDrag.fixedX, pt.y - canvasDrag.fixedY));
                 const nextScale = Math.min(4, Math.max(1.1, canvasDrag.origScale * (canvasDrag.startDist / dist)));
-                c.paramsText = setParamLine(c.paramsText, 'zoom', Math.round(nextScale * 100));
+                const nw = W / nextScale, nh = H / nextScale;
+                const nx = snapPx(Math.min(W - nw, Math.max(0, (canvasDrag.corner === 'tl' || canvasDrag.corner === 'bl') ? canvasDrag.fixedX - nw : canvasDrag.fixedX)));
+                const ny = snapPx(Math.min(H - nh, Math.max(0, (canvasDrag.corner === 'tl' || canvasDrag.corner === 'tr') ? canvasDrag.fixedY - nh : canvasDrag.fixedY)));
+                c.paramsText = setParamLine(setParamLine(setParamLine(c.paramsText, 'zoom', Math.round(nextScale * 100)), 'x', nx), 'y', ny);
             } else if (canvasDrag.mode === 'move') {
-                let nx = Math.round(canvasDrag.origX + (pt.x - canvasDrag.startX));
-                let ny = Math.round(canvasDrag.origY + (pt.y - canvasDrag.startY));
-                if (Math.abs(nx - W / 2) < 16) nx = W / 2;
-                if (Math.abs(ny - H / 2) < 16) ny = H / 2;
+                let nx = snapPx(canvasDrag.origX + (pt.x - canvasDrag.startX));
+                let ny = snapPx(canvasDrag.origY + (pt.y - canvasDrag.startY));
+                const r = clipRect(c);
+                const cxOff = (W - r.w) / 2, cyOff = (H - r.h) / 2;
+                if (Math.abs(nx - cxOff) < 12) nx = Math.round(cxOff);
+                if (Math.abs(ny - cyOff) < 12) ny = Math.round(cyOff);
                 c.x = nx;
                 c.y = ny;
             } else {
-                const dist = Math.hypot(pt.x - canvasDrag.cx, pt.y - canvasDrag.cy);
-                c.scale = Number(Math.max(0.05, Math.min(4, canvasDrag.origScale * (dist / canvasDrag.startDist))).toFixed(3));
+                const dist = Math.hypot(pt.x - canvasDrag.fixedX, pt.y - canvasDrag.fixedY);
+                const nextScale = Number(Math.max(0.05, Math.min(4, canvasDrag.origScale * (dist / canvasDrag.startDist))).toFixed(3));
+                const nw = canvasDrag.baseW1 * nextScale, nh = canvasDrag.baseH1 * nextScale;
+                c.scale = nextScale;
+                c.x = (canvasDrag.corner === 'tl' || canvasDrag.corner === 'bl') ? snapPx(canvasDrag.fixedX - nw) : canvasDrag.fixedX;
+                c.y = (canvasDrag.corner === 'tl' || canvasDrag.corner === 'tr') ? snapPx(canvasDrag.fixedY - nh) : canvasDrag.fixedY;
             }
             syncInspector();
             drawCanvas();
@@ -1608,10 +1716,19 @@ export async function render(root, App) {
         const c = selectedClip();
         if (c) { pushUndo(); c.scale = Math.max(0.05, Math.min(4, (parseFloat(el.scale.value) || 100) / 100)); syncInspector(); drawCanvas(); scheduleSave(); }
     };
-    el.x.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = Math.round(parseFloat(el.x.value) || 0); drawCanvas(); scheduleSave(); } };
-    el.y.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.y = Math.round(parseFloat(el.y.value) || 0); drawCanvas(); scheduleSave(); } };
+    el.x.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = snapPx(parseFloat(el.x.value) || 0); syncInspector(); drawCanvas(); scheduleSave(); } };
+    el.y.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.y = snapPx(parseFloat(el.y.value) || 0); syncInspector(); drawCanvas(); scheduleSave(); } };
     el.trans.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.trans = el.trans.value; renderTimeline(); drawCanvas(); scheduleSave(); } };
-    el.fit.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = W / 2; c.y = H / 2; c.scale = 1; syncInspector(); drawCanvas(); scheduleSave(); } };
+    el.fit.onclick = () => {
+        const c = selectedClip();
+        if (!c) return;
+        pushUndo();
+        c.scale = 1;
+        const r = clipRect(c);
+        c.x = snapPx((W - r.w) / 2);
+        c.y = snapPx((H - r.h) / 2);
+        syncInspector(); drawCanvas(); scheduleSave();
+    };
     el.mute.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.muted = !c.muted; syncInspector(); syncAllMedia(playing); scheduleSave(); } };
 
     function splitSelected() {
@@ -1672,6 +1789,7 @@ export async function render(root, App) {
         const file = new File([blob], `${base} ${fmtTime(target).replace(':', '-')}.png`, { type: 'image/png' });
         const imgAsset = await loadAssetFile(file);
         assets.push(imgAsset);
+        saveAssetBlob(imgAsset);
         renderAssets();
 
         pushUndo();
@@ -1780,6 +1898,12 @@ export async function render(root, App) {
         else if (e.key === 'Escape') { cancelTitle = true; el.titleIn.blur(); }
     };
 
+    function clearRamAssets() {
+        for (const c of clips) { if (c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; } }
+        for (const a of assets) URL.revokeObjectURL(a.url);
+        assets.length = 0;
+    }
+
     function loadProjectData(data, fname = '') {
         if (playing) pause();
         projectName = data.name || (fname ? fname.replace(/\.json$/i, '') : 'Untitled Video');
@@ -1790,10 +1914,11 @@ export async function render(root, App) {
         ttsRemoved = !!data.ttsRemoved;
         ttsCues = parseTtsScript(el.ttsScript.value);
         disposeTtsPlayers();
-        hydrateClips(data.clips || []);
+        hydrateClips(data.clips || [], !data.version || data.version < 2);
         selectedId = null;
         undoStack.length = 0; redoStack.length = 0;
         syncHistoryBtns();
+        renderAssets();
         renderTimeline();
         seekTo(0);
     }
@@ -1801,7 +1926,9 @@ export async function render(root, App) {
     el.newBtn.onclick = async () => {
         if (exporting || recState) return;
         await flushSave();
-        loadProjectData({ name: 'Untitled Video', clips: [], ttsRate: '1', ttsScript: '' }, '');
+        clearRamAssets();
+        await clearStoredAssetBlobs();
+        loadProjectData({ version: 2, name: 'Untitled Video', clips: [], ttsRate: '1', ttsScript: '' }, '');
         await saveNow(false);
     };
     el.allow.onclick = () => saveNow(true);
@@ -1814,6 +1941,29 @@ export async function render(root, App) {
             const fh = await dir.getFileHandle(fname);
             const data = JSON.parse(await (await fh.getFile()).text());
             if (!Array.isArray(data.clips)) throw new Error('Invalid video project file.');
+
+            clearRamAssets();
+            await clearStoredAssetBlobs();
+
+            const assetsSubName = fname.replace(/\.json$/i, '.assets');
+            let sub = null;
+            try { sub = await dir.getDirectoryHandle(assetsSubName); } catch { /* legacy or no assets */ }
+
+            if (sub && Array.isArray(data.assets)) {
+                for (const metaAsset of data.assets) {
+                    try {
+                        const afh = await sub.getFileHandle(metaAsset.diskFile);
+                        const file = await afh.getFile();
+                        const loaded = await loadAssetFile(file, metaAsset.duration, metaAsset.id);
+                        loaded.name = metaAsset.name || loaded.name;
+                        loaded.diskSub = assetsSubName;
+                        loaded.diskFile = metaAsset.diskFile;
+                        assets.push(loaded);
+                        saveAssetBlob(loaded);
+                    } catch { /* missing individual asset file */ }
+                }
+            }
+
             loadProjectData(data, fname);
             await App.Store.set(STATE_KEY, serializeDoc());
             el.files.blur();
@@ -2022,8 +2172,7 @@ export async function render(root, App) {
         window.removeEventListener('pointercancel', onUp);
         await flushSave();
         disposeTtsPlayers();
-        for (const c of clips) { if (c.mediaEl) { c.mediaEl.pause(); c.mediaEl.src = ''; } }
-        for (const a of assets) URL.revokeObjectURL(a.url);
+        clearRamAssets();
         for (const w of wavCache.values()) URL.revokeObjectURL(w.url);
         wavCache.clear();
         try { await audioCtx?.close(); } catch {}
@@ -2031,11 +2180,24 @@ export async function render(root, App) {
 
     const saved = await App.Store.get(STATE_KEY);
     if (saved && Array.isArray(saved.clips)) {
+        if (Array.isArray(saved.assets)) {
+            for (const metaAsset of saved.assets) {
+                try {
+                    const file = await App.Store.get(ASSET_KEY_PREFIX + metaAsset.id);
+                    if (file) {
+                        const loaded = await loadAssetFile(file, metaAsset.duration, metaAsset.id);
+                        loaded.name = metaAsset.name || loaded.name;
+                        loaded.diskFile = metaAsset.diskFile;
+                        assets.push(loaded);
+                    }
+                } catch { /* ignore broken blob */ }
+            }
+        }
         loadProjectData(saved, saved.savedName || '');
     } else {
+        renderAssets();
         renderTimeline();
         drawCanvas();
     }
-    renderAssets();
     refreshFileList(false);
 }

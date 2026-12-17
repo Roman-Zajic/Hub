@@ -2,9 +2,9 @@ export const meta = { title: 'Video Studio' };
 
 /* ─────────────────────────────────────────────────────────────────────────
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
-   Supports images, videos, audio tracks, screen/mic recording, trim start,
-   predefined screen animations, transitions, Piper neural TTS (EN/ES/DE/PL),
-   project persistence (App.Store + <working directory>/Video Studio/), and 1080p MP4 export.
+   Supports images, videos, audio tracks, screen/mic recording, clip split,
+   frame extraction, playback speed, predefined animations, transitions,
+   Piper neural TTS (EN/ES/DE/PL), project persistence, and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
 const FOLDER = 'Video Studio';
@@ -195,7 +195,7 @@ export async function render(root, App) {
                     <span class="toolbar-label">Clip</span>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Start <input type="number" id="ve-start" class="input" min="0" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Dur <input type="number" id="ve-dur" class="input" min="0.3" step="0.1" style="width:60px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
-                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Trim start offset inside video/audio">In <input type="number" id="ve-offset" class="input" min="0" step="0.1" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
+                    <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem" title="Playback speed (0.25x - 4x)">Speed <input type="number" id="ve-speed" class="input" min="0.25" max="4" step="0.25" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Scale% <input type="number" id="ve-scale" class="input" min="5" max="400" step="5" style="width:58px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">X <input type="number" id="ve-x" class="input" min="-960" max="2880" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
                     <label class="hint" style="display:flex;align-items:center;gap:4px;font-size:.75rem">Y <input type="number" id="ve-y" class="input" min="-540" max="1620" step="10" style="width:62px;height:28px;padding:0 6px;font-size:.75rem" disabled></label>
@@ -205,6 +205,8 @@ export async function render(root, App) {
                 <div class="toolbar-group">
                     <button class="btn btn-outline btn-sm" id="ve-fit" style="height:28px" title="Fit clip to frame and center" disabled>Fit</button>
                     <button class="btn btn-outline btn-sm" id="ve-mute" style="height:28px" title="Mute / unmute clip audio" disabled>Mute</button>
+                    <button class="btn btn-outline btn-sm" id="ve-split" style="height:28px" title="Split clip at playhead (or in half)" disabled>Split</button>
+                    <button class="btn btn-outline btn-sm" id="ve-grab" style="height:28px" title="Extract current video frame as image to extend video" disabled>Frame</button>
                     <button class="btn btn-outline btn-sm" id="ve-front" style="height:28px" title="Bring layer forward" disabled>Front</button>
                     <button class="btn btn-outline btn-sm" id="ve-back" style="height:28px" title="Send layer backward" disabled>Back</button>
                     <button class="btn btn-outline btn-sm" id="ve-dup" style="height:28px" title="Duplicate selected clip (Ctrl+D)" disabled>Dup</button>
@@ -287,8 +289,8 @@ export async function render(root, App) {
     const el = {
         titleView: $('#ve-title-view'), titleIn: $('#ve-title-input'), files: $('#ve-files'), newBtn: $('#ve-new'), allow: $('#ve-allow'), status: $('#ve-status'),
         play: $('#ve-play'), stop: $('#ve-stop'), fs: $('#ve-fs'), exportBtn: $('#ve-export'),
-        start: $('#ve-start'), dur: $('#ve-dur'), offset: $('#ve-offset'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'), trans: $('#ve-trans'),
-        fit: $('#ve-fit'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), dup: $('#ve-dup'), undo: $('#ve-undo'), redo: $('#ve-redo'), del: $('#ve-del'),
+        start: $('#ve-start'), dur: $('#ve-dur'), speed: $('#ve-speed'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'), trans: $('#ve-trans'),
+        fit: $('#ve-fit'), mute: $('#ve-mute'), split: $('#ve-split'), grab: $('#ve-grab'), front: $('#ve-front'), back: $('#ve-back'), dup: $('#ve-dup'), undo: $('#ve-undo'), redo: $('#ve-redo'), del: $('#ve-del'),
         paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'),
         assets: $('#ve-assets'), addMedia: $('#ve-add-media'), recScreen: $('#ve-rec-screen'), recMic: $('#ve-rec-mic'), fileIn: $('#ve-file-in'),
         anims: $('#ve-anims'), animLbl: $('#ve-anim-lbl'), animParams: $('#ve-anim-params'),
@@ -301,7 +303,7 @@ export async function render(root, App) {
     // ── State ────────────────────────────────────────────────────────────
     let projectName = 'Training Video', savedName = '';
     const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
-    let clips = [];      // { id, kind, assetId, assetName, animType, animName, paramsText, start, duration, offset, x, y, scale, trans, layer, muted, mediaEl, audioNode }
+    let clips = [];      // { id, kind, assetId, assetName, animType, animName, paramsText, start, duration, offset, speed, x, y, scale, trans, layer, muted, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
     let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
@@ -353,6 +355,7 @@ export async function render(root, App) {
         start: c.start,
         duration: c.duration,
         offset: c.offset || 0,
+        speed: c.speed || 1,
         x: c.x,
         y: c.y,
         scale: c.scale,
@@ -417,7 +420,8 @@ export async function render(root, App) {
                 paramsText: rc.paramsText || '',
                 start: snapT(num(rc.start, 0)),
                 duration: Math.max(0.3, snapT(num(rc.duration, 4))),
-                offset: Math.max(0, snapT(num(rc.offset, 0))),
+                offset: Math.max(0, num(rc.offset, 0)),
+                speed: Math.max(0.25, Math.min(4, num(rc.speed, 1))),
                 x: num(rc.x, W / 2),
                 y: num(rc.y, H / 2),
                 scale: Math.max(0.05, Math.min(4, num(rc.scale, 1))),
@@ -890,7 +894,7 @@ export async function render(root, App) {
     function syncMediaEl(c, t, shouldPlay) {
         const m = c.mediaEl;
         if (!m) return;
-        const rate = c.isTts ? ttsRateVal() : 1;
+        const rate = c.isTts ? ttsRateVal() : (c.speed || 1);
         const offset = c.isTts ? 0 : (c.offset || 0);
         const dur = c.isTts ? ((m.duration || c.duration * rate) / rate) : c.duration;
         const active = t >= c.start && t < c.start + dur;
@@ -1043,21 +1047,23 @@ export async function render(root, App) {
         const c = selectedClip(), kind = c ? clipKind(c) : null;
         const vis = !!c && isVisual(c);
         const boxVis = vis && !isZoomClip(c);
-        const trimAudioVid = !!c && (kind === 'video' || kind === 'audio');
+        const avClip = !!c && (kind === 'video' || kind === 'audio');
         const off = !c || exporting;
         el.start.disabled = off;
         el.dur.disabled = off;
         el.del.disabled = off;
         el.dup.disabled = off;
-        el.offset.disabled = off || !trimAudioVid;
+        el.split.disabled = off || c.duration < 0.6;
+        el.grab.disabled = off || kind !== 'video' || !assetOf(c);
+        el.speed.disabled = off || !avClip;
         [el.scale, el.x, el.y, el.trans, el.fit].forEach(n => { n.disabled = off || !boxVis; });
         [el.front, el.back].forEach(n => { n.disabled = off || !vis; });
-        el.mute.disabled = off || !trimAudioVid;
+        el.mute.disabled = off || !avClip;
 
         if (c) {
             el.start.value = c.start.toFixed(1);
             el.dur.value = c.duration.toFixed(1);
-            el.offset.value = trimAudioVid ? (c.offset || 0).toFixed(1) : '';
+            el.speed.value = avClip ? (c.speed || 1) : '';
             el.scale.value = boxVis ? Math.round(c.scale * 100) : '';
             el.x.value = boxVis ? Math.round(c.x) : '';
             el.y.value = boxVis ? Math.round(c.y) : '';
@@ -1066,7 +1072,7 @@ export async function render(root, App) {
             el.mute.classList.toggle('btn-primary', c.muted);
             el.mute.classList.toggle('btn-outline', !c.muted);
         } else {
-            [el.start, el.dur, el.offset, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
+            [el.start, el.dur, el.speed, el.scale, el.x, el.y].forEach(n => { n.value = ''; });
             el.trans.value = '';
             el.mute.textContent = 'Mute';
             el.mute.classList.remove('btn-primary');
@@ -1144,11 +1150,12 @@ export async function render(root, App) {
                 const fg = sel ? '#fff' : 'var(--ink)';
                 const prefix = missing ? '⚠ ' : kind === 'audio' ? '♪ ' : '';
                 const label = kind === 'anim' ? c.animName : (a?.name || c.assetName || 'Missing media');
+                const spd = (c.speed && c.speed !== 1) ? ` ${c.speed}x` : '';
                 const badges = c.trans ? ' ⇄' : '';
                 return `<div style="position:relative;height:26px">` +
                     `<div data-clip="${c.id}" style="position:absolute;left:${left}px;width:${w}px;height:26px;background:${bg};border:1.5px solid ${bd};border-radius:5px;color:${fg};font-size:.75rem;font-weight:600;display:flex;align-items:center;padding:0 8px;cursor:grab;overflow:hidden;white-space:nowrap">` +
                     `<span data-trim="l" style="position:absolute;left:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
-                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s)${badges}</span>` +
+                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s${spd})${badges}</span>` +
                     `<span data-trim="r" style="position:absolute;right:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
                     `</div></div>`;
             }).join('');
@@ -1222,7 +1229,7 @@ export async function render(root, App) {
             id: uid('c'), kind: asset.kind, assetId: asset.id, assetName: asset.name,
             start: snapT(currentTime),
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
-            offset: 0,
+            offset: 0, speed: 1,
             x: W / 2, y: H / 2,
             scale: (asset.kind !== 'audio' && overlapping) ? 0.45 : 1,
             trans: '', layer: maxLayer + 1,
@@ -1260,7 +1267,7 @@ export async function render(root, App) {
         const duration = spec.type === 'captions' ? Math.max(10, Math.ceil(contentEnd() || spec.duration)) : spec.duration;
         const clip = {
             id: uid('c'), kind: 'anim', assetId: '', assetName: '', animType: spec.type, animName: spec.name, paramsText: spec.params,
-            start, duration, offset: 0,
+            start, duration, offset: 0, speed: 1,
             x: spec.x ?? W / 2, y: spec.y ?? H / 2, scale: 1, trans: '',
             layer: maxLayer + 1, muted: false, mediaEl: null, audioNode: null
         };
@@ -1510,20 +1517,20 @@ export async function render(root, App) {
                 if (!tlDrag.moved && Math.abs(e.clientX - tlDrag.startClientX) > 3) { pushUndo(); tlDrag.moved = true; }
                 const c = tlDrag.clip, a = assetOf(c);
                 const hasTrim = a?.kind === 'video' || a?.kind === 'audio';
-                const maxMedia = hasTrim ? a.duration : Infinity;
+                const speed = c.speed || 1;
                 if (tlDrag.mode === 'move') {
                     c.start = snapT(Math.max(0, tlDrag.origStart + dt));
                 } else if (tlDrag.mode === 'trimR') {
-                    const maxDur = hasTrim ? Math.max(0.3, a.duration - (c.offset || 0)) : Infinity;
+                    const maxDur = hasTrim ? Math.max(0.3, (a.duration - (c.offset || 0)) / speed) : Infinity;
                     c.duration = snapT(Math.min(maxDur, Math.max(0.3, tlDrag.origDur + dt)));
                 } else {
                     const end = tlDrag.origStart + tlDrag.origDur;
-                    const minStart = hasTrim ? Math.max(0, tlDrag.origStart - tlDrag.origOffset) : 0;
+                    const minStart = hasTrim ? Math.max(0, tlDrag.origStart - tlDrag.origOffset / speed) : 0;
                     const ns = snapT(Math.min(end - 0.3, Math.max(minStart, tlDrag.origStart + dt)));
                     const nd = snapT(end - ns);
                     if (hasTrim) {
-                        const noff = snapT(tlDrag.origOffset + (ns - tlDrag.origStart));
-                        if (nd <= maxMedia - noff) { c.start = ns; c.duration = nd; c.offset = noff; }
+                        const noff = Math.max(0, Number((tlDrag.origOffset + (ns - tlDrag.origStart) * speed).toFixed(3)));
+                        if (nd * speed <= a.duration - noff + 0.05) { c.start = ns; c.duration = nd; c.offset = noff; }
                     } else {
                         c.start = ns; c.duration = nd;
                     }
@@ -1581,16 +1588,20 @@ export async function render(root, App) {
         const c = selectedClip(), a = c && assetOf(c);
         if (!c) return;
         pushUndo();
-        const maxDur = (a?.kind === 'video' || a?.kind === 'audio') ? Math.max(0.3, a.duration - (c.offset || 0)) : Infinity;
+        const speed = c.speed || 1;
+        const maxDur = (a?.kind === 'video' || a?.kind === 'audio') ? Math.max(0.3, (a.duration - (c.offset || 0)) / speed) : Infinity;
         c.duration = snapT(Math.min(maxDur, Math.max(0.3, parseFloat(el.dur.value) || 1)));
         renderTimeline(); drawCanvas(); scheduleSave();
     };
-    el.offset.onchange = () => {
+    el.speed.onchange = () => {
         const c = selectedClip(), a = c && assetOf(c);
         if (!c || !a || (a.kind !== 'video' && a.kind !== 'audio')) return;
         pushUndo();
-        c.offset = snapT(Math.min(Math.max(0, parseFloat(el.offset.value) || 0), Math.max(0, a.duration - 0.3)));
-        c.duration = snapT(Math.min(c.duration, Math.max(0.3, a.duration - c.offset)));
+        const oldSpeed = c.speed || 1;
+        const newSpeed = Math.max(0.25, Math.min(4, Math.round((parseFloat(el.speed.value) || 1) * 4) / 4));
+        const maxDur = Math.max(0.3, (a.duration - (c.offset || 0)) / newSpeed);
+        c.speed = newSpeed;
+        c.duration = snapT(Math.min(maxDur, Math.max(0.3, (c.duration * oldSpeed) / newSpeed)));
         renderTimeline(); seekTo(currentTime); scheduleSave();
     };
     el.scale.onchange = () => {
@@ -1602,6 +1613,85 @@ export async function render(root, App) {
     el.trans.onchange = () => { const c = selectedClip(); if (c) { pushUndo(); c.trans = el.trans.value; renderTimeline(); drawCanvas(); scheduleSave(); } };
     el.fit.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.x = W / 2; c.y = H / 2; c.scale = 1; syncInspector(); drawCanvas(); scheduleSave(); } };
     el.mute.onclick = () => { const c = selectedClip(); if (c) { pushUndo(); c.muted = !c.muted; syncInspector(); syncAllMedia(playing); scheduleSave(); } };
+
+    function splitSelected() {
+        const c = selectedClip();
+        if (!c || exporting || c.duration < 0.6) return;
+        const inside = currentTime > c.start + 0.25 && currentTime < c.start + c.duration - 0.25;
+        const splitT = snapT(inside ? currentTime : (c.start + c.duration / 2));
+        const leftDur = snapT(splitT - c.start);
+        const rightDur = snapT(c.duration - leftDur);
+        if (leftDur < 0.3 || rightDur < 0.3) return;
+
+        pushUndo();
+        const speed = c.speed || 1;
+        const a = assetOf(c);
+        const right = {
+            ...serializeClip(c),
+            id: uid('c'),
+            start: splitT,
+            duration: rightDur,
+            offset: Number(((c.offset || 0) + leftDur * speed).toFixed(3)),
+            mediaEl: null,
+            audioNode: null
+        };
+        c.duration = leftDur;
+        right.mediaEl = createClipMedia(right, a);
+        clips.push(right);
+        selectedId = right.id;
+        renderTimeline();
+        seekTo(splitT);
+        scheduleSave();
+    }
+    el.split.onclick = splitSelected;
+
+    async function grabFrame() {
+        const c = selectedClip(), a = c && assetOf(c);
+        if (!c || a?.kind !== 'video' || !c.mediaEl || exporting) return;
+        if (playing) pause();
+        const v = c.mediaEl;
+        const speed = c.speed || 1, off = c.offset || 0;
+        const clampedLocal = Math.min(Math.max(0, currentTime - c.start), Math.max(0, c.duration - 0.05));
+        const rawDur = Number.isFinite(v.duration) ? v.duration : a.duration;
+        const target = Math.min(Math.max(0, off + clampedLocal * speed), Math.max(0, rawDur - 0.05));
+        if (Math.abs(v.currentTime - target) > 0.06 || v.readyState < 2) {
+            await new Promise(res => {
+                const done = () => { v.removeEventListener('seeked', done); res(); };
+                v.addEventListener('seeked', done);
+                v.currentTime = target;
+                setTimeout(done, 800);
+            });
+        }
+        const vw = v.videoWidth || a.w || W, vh = v.videoHeight || a.h || H;
+        const tc = document.createElement('canvas');
+        tc.width = vw; tc.height = vh;
+        tc.getContext('2d').drawImage(v, 0, 0, vw, vh);
+        const blob = await new Promise(res => tc.toBlob(res, 'image/png'));
+        if (!blob) return toast('Could not capture frame.', true);
+        const base = a.name.replace(/\.[^.]+$/, '');
+        const file = new File([blob], `${base} ${fmtTime(target).replace(':', '-')}.png`, { type: 'image/png' });
+        const imgAsset = await loadAssetFile(file);
+        assets.push(imgAsset);
+        renderAssets();
+
+        pushUndo();
+        const maxLayer = clips.reduce((m, x) => Math.max(m, x.layer), 0);
+        const atEnd = currentTime >= c.start + c.duration - 0.2;
+        const start = atEnd ? snapT(c.start + c.duration) : snapT(Math.max(0, currentTime));
+        const frameClip = {
+            id: uid('c'), kind: 'image', assetId: imgAsset.id, assetName: imgAsset.name,
+            start, duration: 5, offset: 0, speed: 1,
+            x: c.x, y: c.y, scale: c.scale, trans: '',
+            layer: maxLayer + 1, muted: false, mediaEl: null, audioNode: null
+        };
+        clips.push(frameClip);
+        selectedId = frameClip.id;
+        renderTimeline();
+        seekTo(frameClip.start);
+        scheduleSave();
+        toast('Frame extracted to Media & timeline.');
+    }
+    el.grab.onclick = grabFrame;
 
     function reorder(dir) {
         const c = selectedClip();

@@ -8,7 +8,8 @@ export const APP_CONFIG = {
         'exchange-rates',
         'timers',
         'transcript',
-        'compare'
+        'compare',
+        'video-editor'
     ],
     // Loaded when the app opens (not only when you visit them): they keep working in the background.
     background: ['transcript'],

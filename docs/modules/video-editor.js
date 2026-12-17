@@ -1,18 +1,16 @@
 export const meta = { title: 'Video Studio' };
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Video Studio — minimalistic timeline video creator in pure HTML5/JS.
+   Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
    Supports images, videos, audio tracks, proportional canvas layout,
-   smooth zoom highlights, timed TTS voiceover, and 1080p MP4 export.
+   smooth zoom highlights, timed voiceover (EN/ES/DE/PL), and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
-const PRESETS = {
-    '16:9': { w: 1920, h: 1080 },
-    '9:16': { w: 1080, h: 1920 },
-    '1:1':  { w: 1080, h: 1080 }
-};
+const W = 1920, H = 1080;
 const PX_PER_SEC = 48;
 const BITRATE = 14_000_000;
+const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
+
 const snapT = t => Math.max(0, Math.round(t * 10) / 10);
 const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
 const fmtTime = s => {
@@ -50,12 +48,9 @@ export async function render(root, App) {
     root.innerHTML = `
         <div class="editor-panel fill">
             <div class="banner">
-                <div class="banner-main" style="display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap">
+                <div class="banner-main" style="display:flex;align-items:center;gap:10px;min-width:0">
                     <span id="ve-title-view" class="banner-title" title="Click to rename">Training Video</span>
-                    <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:220px" spellcheck="false" placeholder="Video name">
-                    <div class="seg" role="group" aria-label="Aspect ratio">
-                        <button type="button" data-ratio="16:9" class="on">16:9</button><button type="button" data-ratio="9:16">9:16</button><button type="button" data-ratio="1:1">1:1</button>
-                    </div>
+                    <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:240px" spellcheck="false" placeholder="Video name">
                 </div>
                 <div class="banner-actions">
                     <span class="banner-status" id="ve-status"></span>
@@ -117,7 +112,7 @@ export async function render(root, App) {
                     </div>
 
                     <div id="ve-pane-voice" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px" hidden>
-                        <select id="ve-tts-voice" class="input" style="height:30px;font-size:.75rem;padding:0 6px" title="Browser TTS voice"></select>
+                        <select id="ve-tts-voice" class="input" style="height:30px;font-size:.75rem;padding:0 6px" title="English, Spanish, German, Polish voices"></select>
                         <label class="hint" style="display:flex;align-items:center;justify-content:space-between;font-size:.75rem">
                             <span>Speed</span>
                             <input type="number" id="ve-tts-rate" class="input" value="1" min="0.5" max="2" step="0.1" style="width:68px;height:28px;padding:0 6px;font-size:.75rem">
@@ -128,7 +123,7 @@ export async function render(root, App) {
                 </div>
 
                 <div style="display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;padding:12px;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden">
-                    <canvas id="ve-canvas" style="max-width:100%;max-height:100%;background:#000;border-radius:4px;box-shadow:var(--shadow-md);touch-action:none;cursor:default"></canvas>
+                    <canvas id="ve-canvas" width="${W}" height="${H}" style="max-width:100%;max-height:100%;aspect-ratio:16/9;background:#000;border-radius:4px;box-shadow:var(--shadow-md);touch-action:none;cursor:default"></canvas>
                 </div>
             </div>
 
@@ -167,7 +162,6 @@ export async function render(root, App) {
 
     // ── State ────────────────────────────────────────────────────────────
     let projectName = 'Training Video';
-    let ratio = '16:9';
     const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
     let clips = [];      // { id, assetId, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
     let selectedId = null;
@@ -177,7 +171,6 @@ export async function render(root, App) {
     let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
     let ttsVoices = [], ttsCues = [], spokenCues = new Set();
 
-    const dims = () => PRESETS[ratio];
     const assetOf = c => assets.find(a => a.id === c.assetId);
     const selectedClip = () => clips.find(c => c.id === selectedId) || null;
     const isVisual = c => { const k = assetOf(c)?.kind; return k === 'image' || k === 'video'; };
@@ -199,7 +192,6 @@ export async function render(root, App) {
 
     function clipRect(c, t = currentTime) {
         const a = assetOf(c);
-        const { w: W, h: H } = dims();
         const nw = a?.w || 320, nh = a?.h || 180;
         const base = Math.min(W / nw, H / nh);
         const baseW = Math.max(16, nw * base * c.scale);
@@ -211,28 +203,25 @@ export async function render(root, App) {
         const w = baseW * m, h = baseH * m;
         let cx = c.x * W + (0.5 - c.zoom.x) * W * (m - 1);
         let cy = c.y * H + (0.5 - c.zoom.y) * H * (m - 1);
-        // Keep full-frame clips clamped to canvas edges during zoom so no black gaps appear
         if (w >= W) cx = Math.min(w / 2, Math.max(W - w / 2, cx));
         if (h >= H) cy = Math.min(h / 2, Math.max(H - h / 2, cy));
         return { cx, cy, w, h };
     }
 
-    function applyCanvasSize() {
-        const { w, h } = dims();
-        el.canvas.width = w;
-        el.canvas.height = h;
-        el.canvas.style.aspectRatio = `${w} / ${h}`;
-    }
-
-    // ── TTS voices & script parsing ──────────────────────────────────────
+    // ── TTS voices (English, Spanish, German, Polish only) ───────────────
     function loadVoices() {
         if (!window.speechSynthesis) return;
-        ttsVoices = speechSynthesis.getVoices();
-        const cur = el.ttsVoice.value;
+        const prevName = ttsVoices[parseInt(el.ttsVoice.value, 10)]?.name;
+        ttsVoices = speechSynthesis.getVoices()
+            .filter(v => ALLOWED_LANG.test(v.lang))
+            .sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
         el.ttsVoice.innerHTML = ttsVoices.length
             ? ttsVoices.map((v, i) => `<option value="${i}">${esc(v.name)} (${esc(v.lang)})</option>`).join('')
-            : '<option value="">Default voice</option>';
-        if (cur && ttsVoices[cur]) el.ttsVoice.value = cur;
+            : '<option value="">No EN/ES/DE/PL voice found</option>';
+        if (prevName) {
+            const idx = ttsVoices.findIndex(v => v.name === prevName);
+            if (idx >= 0) el.ttsVoice.value = String(idx);
+        }
     }
     window.speechSynthesis?.addEventListener?.('voiceschanged', loadVoices);
     loadVoices();
@@ -245,7 +234,7 @@ export async function render(root, App) {
             if (!spokenCues.has(idx) && t >= cue.time && t < cue.time + 0.6) {
                 spokenCues.add(idx);
                 const u = new SpeechSynthesisUtterance(cue.text);
-                if (voice) u.voice = voice;
+                if (voice) { u.voice = voice; u.lang = voice.lang; }
                 u.rate = rate;
                 speechSynthesis.speak(u);
             }
@@ -304,7 +293,6 @@ export async function render(root, App) {
 
     // ── Canvas drawing (preview + export share exact same renderer) ──────
     function drawCanvas() {
-        const { w: W, h: H } = dims();
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.fillStyle = '#000000';
@@ -325,7 +313,6 @@ export async function render(root, App) {
 
         if (exporting) return;
 
-        // Subtle snap guides while dragging near canvas center
         if (canvasDrag?.mode === 'move') {
             const sc = selectedClip();
             if (sc) {
@@ -339,7 +326,6 @@ export async function render(root, App) {
             }
         }
 
-        // Selection box, corner handles, and optional zoom target crosshair
         const sel = selectedClip();
         if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
             const { cx, cy, w, h } = clipRect(sel, currentTime);
@@ -496,7 +482,7 @@ export async function render(root, App) {
                 v.preload = 'auto'; v.playsInline = true; v.muted = true;
                 v.onloadedmetadata = () => resolve({
                     id: uid('m'), name: file.name, kind: 'video', url,
-                    w: v.videoWidth || 1920, h: v.videoHeight || 1080,
+                    w: v.videoWidth || W, h: v.videoHeight || H,
                     duration: Math.max(0.5, Number.isFinite(v.duration) ? v.duration : 5)
                 });
                 v.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
@@ -573,7 +559,7 @@ export async function render(root, App) {
     // ── Canvas drag (move, proportional resize, zoom target aim) ─────────
     const toCanvasPt = e => {
         const r = el.canvas.getBoundingClientRect();
-        return { x: (e.clientX - r.left) * (el.canvas.width / r.width), y: (e.clientY - r.top) * (el.canvas.height / r.height) };
+        return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
     };
 
     el.canvas.addEventListener('pointerdown', e => {
@@ -581,12 +567,9 @@ export async function render(root, App) {
         const pt = toCanvasPt(e);
         const sel = selectedClip();
         if (sel && isVisual(sel) && currentTime >= sel.start && currentTime < sel.start + sel.duration) {
-            if (sel.zoom) {
-                const { w: W, h: H } = dims();
-                if (Math.hypot(pt.x - sel.zoom.x * W, pt.y - sel.zoom.y * H) <= 22) {
-                    canvasDrag = { mode: 'zoomTarget', clip: sel };
-                    return;
-                }
+            if (sel.zoom && Math.hypot(pt.x - sel.zoom.x * W, pt.y - sel.zoom.y * H) <= 22) {
+                canvasDrag = { mode: 'zoomTarget', clip: sel };
+                return;
             }
             const { cx, cy, w, h } = clipRect(sel, currentTime);
             const x = cx - w / 2, y = cy - h / 2;
@@ -648,7 +631,6 @@ export async function render(root, App) {
         if (!root.isConnected) return;
         if (canvasDrag) {
             const pt = toCanvasPt(e);
-            const { w: W, h: H } = dims();
             const c = canvasDrag.clip;
             if (canvasDrag.mode === 'zoomTarget' && c.zoom) {
                 c.zoom.x = Number(Math.min(1, Math.max(0, pt.x / W)).toFixed(3));
@@ -699,22 +681,13 @@ export async function render(root, App) {
 
     // ── Inspector, tabs & toolbar controls ───────────────────────────────
     root.addEventListener('click', e => {
-        const rBtn = e.target.closest('[data-ratio]');
-        if (rBtn && !exporting) {
-            ratio = rBtn.dataset.ratio;
-            root.querySelectorAll('[data-ratio]').forEach(b => b.classList.toggle('on', b.dataset.ratio === ratio));
-            applyCanvasSize();
-            drawCanvas();
-            return;
-        }
         const tBtn = e.target.closest('[data-tab]');
-        if (tBtn) {
-            const tab = tBtn.dataset.tab;
-            root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-            el.paneMedia.hidden = tab !== 'media';
-            el.paneVoice.hidden = tab !== 'voice';
-            el.tabHint.textContent = tab === 'media' ? 'Click to add' : 'Timed script';
-        }
+        if (!tBtn) return;
+        const tab = tBtn.dataset.tab;
+        root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+        el.paneMedia.hidden = tab !== 'media';
+        el.paneVoice.hidden = tab !== 'voice';
+        el.tabHint.textContent = tab === 'media' ? 'Click to add' : 'Timed script';
     });
 
     el.ttsScript.oninput = () => {
@@ -846,8 +819,7 @@ export async function render(root, App) {
         if (playing) pause();
 
         let sysStream = null, sysSrc = null;
-        const wantsTts = ttsCues.length > 0;
-        if (wantsTts && navigator.mediaDevices?.getDisplayMedia) {
+        if (ttsCues.length > 0 && navigator.mediaDevices?.getDisplayMedia) {
             toast('To capture TTS voiceover, choose "Entire screen" and tick "Also share system audio".');
             try {
                 sysStream = await navigator.mediaDevices.getDisplayMedia({
@@ -904,7 +876,7 @@ export async function render(root, App) {
                 ensureAudio();
                 if (audioCtx?.state === 'suspended') await audioCtx.resume();
                 exportDest = audioCtx.createMediaStreamDestination();
-                if (speakerGain) speakerGain.gain.value = 0;   // mute speakers during export so uploaded clips don't double-capture
+                if (speakerGain) speakerGain.gain.value = 0;
                 for (const c of clips) {
                     bindClipAudio(c);
                     if (c.audioNode) c.audioNode.gain.connect(exportDest);
@@ -1021,7 +993,6 @@ export async function render(root, App) {
         try { await audioCtx?.close(); } catch {}
     };
 
-    applyCanvasSize();
     renderAssets();
     renderTimeline();
     drawCanvas();

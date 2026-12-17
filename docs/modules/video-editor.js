@@ -2,13 +2,14 @@ export const meta = { title: 'Video Studio' };
 
 /* ─────────────────────────────────────────────────────────────────────────
    Video Studio — minimalistic 16:9 (1920x1080) timeline video creator in pure HTML5/JS.
-   Supports images, videos, audio tracks, proportional canvas layout,
-   smooth zoom highlights, Piper neural TTS voiceover (EN/ES/DE/PL), and 1080p MP4 export.
+   Supports images, videos, audio tracks, predefined canvas animations,
+   proportional layout, smooth zoom highlights, Piper neural TTS (EN/ES/DE/PL), and 1080p MP4 export.
    ───────────────────────────────────────────────────────────────────────── */
 
 const W = 1920, H = 1080;
 const PX_PER_SEC = 48;
 const BITRATE = 14_000_000;
+const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
 const PIPER_URL = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm';
 const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
 
@@ -25,14 +26,48 @@ const DEFAULT_VOICES = [
     { key: 'pl_PL-darkman-medium',     label: 'Polski · darkman (medium)' }
 ];
 
+const ANIMS = [
+    {
+        type: 'border',
+        name: 'Highlight Border',
+        duration: 4,
+        params: 'w: 420\nh: 120\ncolor: #E1A01E\nwidth: 8\nradius: 14\nspeed: 0.6'
+    },
+    {
+        type: 'label',
+        name: 'Label Badge',
+        duration: 4,
+        params: 'text: Click Settings here\nbg: #005A5A\ncolor: #FFFFFF\nsize: 36\nradius: 12\nspeed: 0.4'
+    },
+    {
+        type: 'list',
+        name: 'Numbered List',
+        duration: 6,
+        params: 'items: Open Settings | Select Folder | Click Start | Render MP4\ndelay: 0.8\nbg: #005A5A\ncolor: #FFFFFF\naccent: #E1A01E\nsize: 34'
+    }
+];
+
 const snapT = t => Math.max(0, Math.round(t * 10) / 10);
 const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+const num = (v, fb) => { const n = parseFloat(v); return Number.isFinite(n) ? n : fb; };
 const fmtTime = s => {
     s = Math.max(0, s);
     const m = Math.floor(s / 60), sec = Math.floor(s % 60), ds = Math.floor((s % 1) * 10);
     return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${ds}`;
 };
 const cleanFile = s => (s || '').trim().replace(/[\\:*?"<>|]/g, '-').replace(/[. ]+$/, '') || 'Video';
+
+function parseParams(text) {
+    const map = {};
+    for (const line of String(text || '').split('\n')) {
+        const idx = line.indexOf(':');
+        if (idx <= 0) continue;
+        const k = line.slice(0, idx).trim().toLowerCase();
+        const v = line.slice(idx + 1).trim();
+        if (k) map[k] = v;
+    }
+    return map;
+}
 
 function parseTtsScript(raw) {
     const cues = [];
@@ -46,6 +81,17 @@ function parseTtsScript(raw) {
     }
     cues.sort((a, b) => a.time - b.time);
     return cues;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(Math.max(0, r), w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
 }
 
 let piperMod = null;
@@ -111,11 +157,11 @@ export async function render(root, App) {
                 </div>
             </div>
 
-            <div style="flex:1;min-height:0;display:grid;grid-template-columns:250px 1fr;gap:12px">
+            <div style="flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:12px">
                 <div class="file-panel" style="min-height:0">
                     <div class="panel-actions" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                         <div class="seg" style="height:26px">
-                            <button type="button" data-tab="media" class="on" style="padding:0 10px;font-size:.7rem">Media</button><button type="button" data-tab="voice" style="padding:0 10px;font-size:.7rem">Voice (Piper)</button>
+                            <button type="button" data-tab="media" class="on" style="padding:0 9px;font-size:.7rem">Media</button><button type="button" data-tab="anim" style="padding:0 9px;font-size:.7rem">Anim</button><button type="button" data-tab="voice" style="padding:0 9px;font-size:.7rem">Voice</button>
                         </div>
                         <span class="hint" id="ve-tab-hint" style="font-size:.6875rem">Click to add</span>
                     </div>
@@ -125,6 +171,16 @@ export async function render(root, App) {
                         <div class="action-row" style="border-top:1px solid var(--border)">
                             <button type="button" class="btn-dashed" id="ve-add-media">+ Add Media</button>
                             <input type="file" id="ve-file-in" accept="image/*,video/*,audio/*" multiple hidden>
+                        </div>
+                    </div>
+
+                    <div id="ve-pane-anim" style="flex:1;min-height:0;display:flex;flex-direction:column" hidden>
+                        <div class="file-list" id="ve-anims" style="flex:0 0 auto">
+                            ${ANIMS.map(a => `<div class="file-item" data-anim="${a.type}" title="Click to add ${esc(a.name)} at playhead"><span style="color:var(--teal-700);font-weight:700;margin-right:4px">✦</span>${esc(a.name)}</div>`).join('')}
+                        </div>
+                        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:10px;border-top:1px solid var(--border)">
+                            <span class="toolbar-label" id="ve-anim-lbl">Parameters</span>
+                            <textarea id="ve-anim-params" class="editor-textarea" style="padding:10px;font-size:.75rem;line-height:1.45" spellcheck="false" placeholder="Click an animation above to add it, or select one on the timeline to edit its parameters." disabled></textarea>
                         </div>
                     </div>
 
@@ -174,8 +230,9 @@ export async function render(root, App) {
         start: $('#ve-start'), dur: $('#ve-dur'), scale: $('#ve-scale'), x: $('#ve-x'), y: $('#ve-y'),
         fit: $('#ve-fit'), zoomBtn: $('#ve-zoom'), mute: $('#ve-mute'), front: $('#ve-front'), back: $('#ve-back'), del: $('#ve-del'),
         zoomBar: $('#ve-zoom-bar'), zStart: $('#ve-z-start'), zDur: $('#ve-z-dur'), zScale: $('#ve-z-scale'), zX: $('#ve-z-x'), zY: $('#ve-z-y'),
-        paneMedia: $('#ve-pane-media'), paneVoice: $('#ve-pane-voice'), tabHint: $('#ve-tab-hint'),
+        paneMedia: $('#ve-pane-media'), paneAnim: $('#ve-pane-anim'), paneVoice: $('#ve-pane-voice'), tabHint: $('#ve-tab-hint'),
         assets: $('#ve-assets'), addMedia: $('#ve-add-media'), fileIn: $('#ve-file-in'),
+        anims: $('#ve-anims'), animLbl: $('#ve-anim-lbl'), animParams: $('#ve-anim-params'),
         ttsVoice: $('#ve-tts-voice'), ttsRate: $('#ve-tts-rate'), ttsGen: $('#ve-tts-gen'), ttsScript: $('#ve-tts-script'),
         canvas: $('#ve-canvas'), time: $('#ve-time'),
         tlScroll: $('#ve-tl-scroll'), tlInner: $('#ve-tl-inner'), ruler: $('#ve-ruler'), tracks: $('#ve-tracks'), playhead: $('#ve-playhead')
@@ -185,21 +242,21 @@ export async function render(root, App) {
     // ── State ────────────────────────────────────────────────────────────
     let projectName = 'Training Video';
     const assets = [];   // { id, name, kind: 'image'|'video'|'audio', url, img, w, h, duration }
-    let clips = [];      // { id, assetId, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
+    let clips = [];      // { id, kind, assetId, animType, animName, paramsText, start, duration, x, y, scale, layer, muted, zoom, mediaEl, audioNode }
     let selectedId = null;
     let currentTime = 0;
     let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
     let canvasDrag = null, tlDrag = null;
     let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
 
-    let ttsCues = [];
-    let ttsPlayers = [];   // { start, duration, isTts: true, muted: false, mediaEl, audioNode }
-    const wavCache = new Map();   // `${voiceId}::${text}` -> { url, duration }
+    let ttsCues = [], ttsPlayers = [];
+    const wavCache = new Map();
     let piperCatalogLoaded = false;
 
-    const assetOf = c => assets.find(a => a.id === c.assetId);
+    const assetOf = c => (c.assetId ? assets.find(a => a.id === c.assetId) : null);
     const selectedClip = () => clips.find(c => c.id === selectedId) || null;
-    const isVisual = c => { const k = assetOf(c)?.kind; return k === 'image' || k === 'video'; };
+    const clipKind = c => c.kind || assetOf(c)?.kind;
+    const isVisual = c => { const k = clipKind(c); return k === 'image' || k === 'video' || k === 'anim'; };
     const ttsRateVal = () => Math.min(2, Math.max(0.5, parseFloat(el.ttsRate.value) || 1));
 
     const contentEnd = () => {
@@ -215,6 +272,120 @@ export async function render(root, App) {
     };
     const timelineEnd = () => Math.max(15, Math.ceil(contentEnd() + 3));
 
+    // ── Predefined animation measurement & rendering ─────────────────────
+    function measureAnim(c) {
+        const p = parseParams(c.paramsText);
+        if (c.animType === 'border') {
+            return { w: Math.max(40, num(p.w, 420)), h: Math.max(40, num(p.h, 120)), p };
+        }
+        if (c.animType === 'label') {
+            const size = Math.max(14, num(p.size, 36));
+            ctx.save();
+            ctx.font = `600 ${size}px ${FONT}`;
+            const tw = ctx.measureText(p.text || 'Label').width;
+            ctx.restore();
+            return { w: Math.max(120, tw + 56), h: size + 32, p };
+        }
+        // list
+        const items = (p.items || '').split('|').map(s => s.trim()).filter(Boolean);
+        const list = items.length ? items : ['Item 1'];
+        const size = Math.max(14, num(p.size, 34));
+        const rowH = size * 1.75, gap = 12, pad = 16;
+        ctx.save();
+        ctx.font = `600 ${size}px ${FONT}`;
+        const maxW = list.reduce((m, it) => Math.max(m, ctx.measureText(it).width), 0);
+        ctx.restore();
+        const badge = size * 1.15;
+        return {
+            w: Math.max(260, maxW + badge + pad * 2 + 24),
+            h: list.length * rowH + Math.max(0, list.length - 1) * gap,
+            p, list, size, rowH, gap, pad, badge
+        };
+    }
+
+    function drawAnimClip(c, rect, t) {
+        const lt = Math.max(0, t - c.start);
+        const outro = c.duration - lt < 0.2 ? Math.max(0, (c.duration - lt) / 0.2) : 1;
+        const m = measureAnim(c);
+        const { cx, cy, w, h } = rect;
+        const s = w / m.w;
+        const x = cx - w / 2, y = cy - h / 2;
+
+        ctx.save();
+        if (c.animType === 'border') {
+            const speed = Math.max(0, num(m.p.speed, 0.6));
+            const prog = speed > 0 ? ease(Math.min(1, lt / speed)) : 1;
+            const lw = Math.max(2, num(m.p.width, 8)) * s;
+            const rad = Math.max(0, num(m.p.radius, 14)) * s;
+            const perim = 2 * (w + h);
+            ctx.globalAlpha = outro;
+            ctx.strokeStyle = m.p.color || '#E1A01E';
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.setLineDash([perim * prog, perim]);
+            roundRectPath(ctx, x, y, w, h, rad);
+            ctx.stroke();
+        } else if (c.animType === 'label') {
+            const speed = Math.max(0, num(m.p.speed, 0.4));
+            const u = speed > 0 ? ease(Math.min(1, lt / speed)) : 1;
+            const size = Math.max(14, num(m.p.size, 36)) * s;
+            const rad = Math.max(0, num(m.p.radius, 12)) * s;
+            const pop = 0.92 + 0.08 * u;
+            ctx.globalAlpha = u * outro;
+            ctx.translate(cx, cy + (1 - u) * 16 * s);
+            ctx.scale(pop, pop);
+            ctx.fillStyle = m.p.bg || '#005A5A';
+            roundRectPath(ctx, -w / 2, -h / 2, w, h, rad);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 2 * s;
+            ctx.stroke();
+            ctx.fillStyle = m.p.color || '#FFFFFF';
+            ctx.font = `600 ${size}px ${FONT}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(m.p.text || 'Label', 0, 1 * s);
+        } else {
+            const delay = Math.max(0, num(m.p.delay, 0.8));
+            const bg = m.p.bg || '#005A5A';
+            const fg = m.p.color || '#FFFFFF';
+            const accent = m.p.accent || '#E1A01E';
+            const size = m.size * s, rowH = m.rowH * s, gap = m.gap * s, pad = m.pad * s, badge = m.badge * s;
+
+            m.list.forEach((item, idx) => {
+                const startAt = idx * delay;
+                if (lt < startAt) return;
+                const u = ease(Math.min(1, (lt - startAt) / 0.35));
+                const ry = y + idx * (rowH + gap);
+                const rx = x + (1 - u) * 24 * s;
+                ctx.globalAlpha = u * outro;
+
+                ctx.fillStyle = bg;
+                roundRectPath(ctx, rx, ry, w, rowH, 10 * s);
+                ctx.fill();
+
+                const bx = rx + pad + badge / 2, by = ry + rowH / 2;
+                ctx.fillStyle = accent;
+                ctx.beginPath();
+                ctx.arc(bx, by, badge / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#012D2C';
+                ctx.font = `700 ${Math.round(size * 0.72)}px ${FONT}`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(String(idx + 1), bx, by + 1 * s);
+
+                ctx.fillStyle = fg;
+                ctx.font = `600 ${size}px ${FONT}`;
+                ctx.textAlign = 'left';
+                ctx.fillText(item, rx + pad + badge + 14 * s, by + 1 * s);
+            });
+        }
+        ctx.restore();
+    }
+
     function clipZoomFactor(c, t) {
         const z = c.zoom;
         if (!z || t < z.start || t > z.start + z.duration || z.duration <= 0) return 0;
@@ -225,11 +396,18 @@ export async function render(root, App) {
     }
 
     function clipRect(c, t = currentTime) {
-        const a = assetOf(c);
-        const nw = a?.w || 320, nh = a?.h || 180;
-        const base = Math.min(W / nw, H / nh);
-        const baseW = Math.max(16, nw * base * c.scale);
-        const baseH = Math.max(16, nh * base * c.scale);
+        let baseW, baseH;
+        if (clipKind(c) === 'anim') {
+            const m = measureAnim(c);
+            baseW = Math.max(16, m.w * c.scale);
+            baseH = Math.max(16, m.h * c.scale);
+        } else {
+            const a = assetOf(c);
+            const nw = a?.w || 320, nh = a?.h || 180;
+            const base = Math.min(W / nw, H / nh);
+            baseW = Math.max(16, nw * base * c.scale);
+            baseH = Math.max(16, nh * base * c.scale);
+        }
         const k = clipZoomFactor(c, t);
         if (!k || !c.zoom) return { cx: c.x * W, cy: c.y * H, w: baseW, h: baseH };
 
@@ -408,12 +586,16 @@ export async function render(root, App) {
             .sort((a, b) => a.layer - b.layer);
 
         for (const c of active) {
+            const rect = clipRect(c, currentTime);
+            if (clipKind(c) === 'anim') {
+                drawAnimClip(c, rect, currentTime);
+                continue;
+            }
             const a = assetOf(c);
             const media = c.mediaEl || a?.img;
             if (!media) continue;
             if (c.mediaEl && c.mediaEl.readyState < 2) continue;
-            const { cx, cy, w, h } = clipRect(c, currentTime);
-            ctx.drawImage(media, cx - w / 2, cy - h / 2, w, h);
+            ctx.drawImage(media, rect.cx - rect.w / 2, rect.cy - rect.h / 2, rect.w, rect.h);
         }
 
         if (exporting) return;
@@ -463,20 +645,29 @@ export async function render(root, App) {
     }
 
     // ── UI synchronization ───────────────────────────────────────────────
+    function setSideTab(tab) {
+        root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+        el.paneMedia.hidden = tab !== 'media';
+        el.paneAnim.hidden = tab !== 'anim';
+        el.paneVoice.hidden = tab !== 'voice';
+        el.tabHint.textContent = tab === 'voice' ? 'Piper TTS' : 'Click to add';
+        if (tab === 'voice' && !piperCatalogLoaded) loadPiperVoices();
+    }
+
     function updatePlayheadUI() {
         el.playhead.style.left = `${currentTime * PX_PER_SEC}px`;
         el.time.textContent = `${fmtTime(currentTime)} / ${fmtTime(contentEnd())}`;
     }
 
     function syncInspector() {
-        const c = selectedClip(), a = c ? assetOf(c) : null;
+        const c = selectedClip(), kind = c ? clipKind(c) : null;
         const vis = !!c && isVisual(c);
         const off = !c || exporting;
         el.start.disabled = off;
         el.dur.disabled = off;
         el.del.disabled = off;
         [el.scale, el.x, el.y, el.fit, el.zoomBtn, el.front, el.back].forEach(n => { n.disabled = off || !vis; });
-        el.mute.disabled = off || (a?.kind !== 'video' && a?.kind !== 'audio');
+        el.mute.disabled = off || (kind !== 'video' && kind !== 'audio');
 
         if (c) {
             el.start.value = c.start.toFixed(1);
@@ -494,6 +685,16 @@ export async function render(root, App) {
             el.mute.textContent = 'Mute';
             el.mute.classList.remove('btn-primary'); el.mute.classList.add('btn-outline');
             el.zoomBtn.classList.remove('btn-primary'); el.zoomBtn.classList.add('btn-outline');
+        }
+
+        if (kind === 'anim' && !exporting) {
+            el.animLbl.textContent = c.animName;
+            el.animParams.disabled = false;
+            if (el.animParams.value !== c.paramsText) el.animParams.value = c.paramsText;
+        } else {
+            el.animLbl.textContent = 'Parameters';
+            el.animParams.disabled = true;
+            el.animParams.value = '';
         }
 
         el.zoomBar.hidden = !(vis && c?.zoom && !exporting);
@@ -547,21 +748,22 @@ export async function render(root, App) {
 
         const ordered = [...clips].sort((a, b) => b.layer - a.layer);
         if (!ordered.length) {
-            el.tracks.innerHTML = '<div class="hint" style="padding:18px 14px;font-size:.75rem">Upload images, videos, or audio on the left and click an item to place it on the timeline.</div>';
+            el.tracks.innerHTML = '<div class="hint" style="padding:18px 14px;font-size:.75rem">Upload media or click an animation on the left to place it on the timeline.</div>';
         } else {
             el.tracks.innerHTML = ordered.map(c => {
-                const a = assetOf(c);
+                const kind = clipKind(c), a = assetOf(c);
                 const sel = c.id === selectedId;
                 const left = c.start * PX_PER_SEC, w = Math.max(22, c.duration * PX_PER_SEC);
-                const bg = sel ? 'var(--teal-900)' : a?.kind === 'video' ? 'var(--teal-100)' : a?.kind === 'audio' ? '#E4F7F6' : '#FDF3DC';
-                const bd = sel ? 'var(--amber)' : a?.kind === 'image' ? 'var(--amber)' : 'var(--teal-700)';
+                const bg = sel ? 'var(--teal-900)' : kind === 'video' ? 'var(--teal-100)' : kind === 'audio' ? '#E4F7F6' : kind === 'anim' ? 'var(--surface-in)' : '#FDF3DC';
+                const bd = sel ? 'var(--amber)' : kind === 'image' ? 'var(--amber)' : kind === 'anim' ? 'var(--teal-900)' : 'var(--teal-700)';
                 const fg = sel ? '#fff' : 'var(--ink)';
-                const prefix = a?.kind === 'audio' ? '♪ ' : '';
+                const prefix = kind === 'audio' ? '♪ ' : kind === 'anim' ? '✦ ' : '';
+                const label = kind === 'anim' ? c.animName : (a?.name || 'Clip');
                 const zMark = c.zoom ? ' 🔍' : '';
                 return `<div style="position:relative;height:26px">` +
                     `<div data-clip="${c.id}" style="position:absolute;left:${left}px;width:${w}px;height:26px;background:${bg};border:1.5px solid ${bd};border-radius:5px;color:${fg};font-size:.75rem;font-weight:600;display:flex;align-items:center;padding:0 8px;cursor:grab;overflow:hidden;white-space:nowrap">` +
                     `<span data-trim="l" style="position:absolute;left:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
-                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(a?.name || 'Clip')} (${c.duration.toFixed(1)}s)${zMark}</span>` +
+                    `<span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none">${prefix}${esc(label)} (${c.duration.toFixed(1)}s)${zMark}</span>` +
                     `<span data-trim="r" style="position:absolute;right:0;top:0;bottom:0;width:6px;cursor:ew-resize"></span>` +
                     `</div></div>`;
             }).join('');
@@ -577,7 +779,7 @@ export async function render(root, App) {
         updatePlayheadUI();
     }
 
-    // ── Adding media & timeline clips ────────────────────────────────────
+    // ── Adding media, animations & timeline clips ────────────────────────
     function loadAssetFile(file) {
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(file);
@@ -618,7 +820,7 @@ export async function render(root, App) {
         const overlapping = clips.some(c => isVisual(c) && currentTime >= c.start && currentTime < c.start + c.duration);
         const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
         const clip = {
-            id: uid('c'), assetId: asset.id,
+            id: uid('c'), kind: asset.kind, assetId: asset.id,
             start: snapT(currentTime),
             duration: snapT(asset.kind === 'image' ? 5 : asset.duration),
             x: 0.5, y: 0.5,
@@ -643,6 +845,20 @@ export async function render(root, App) {
         seekTo(clip.start);
     }
 
+    function addAnimClip(spec) {
+        const maxLayer = clips.reduce((m, c) => Math.max(m, c.layer), 0);
+        const clip = {
+            id: uid('c'), kind: 'anim', animType: spec.type, animName: spec.name, paramsText: spec.params,
+            start: snapT(currentTime), duration: spec.duration,
+            x: 0.5, y: 0.5, scale: 1, layer: maxLayer + 1,
+            muted: false, zoom: null, mediaEl: null, audioNode: null
+        };
+        clips.push(clip);
+        selectedId = clip.id;
+        renderTimeline();
+        seekTo(clip.start);
+    }
+
     el.addMedia.onclick = () => el.fileIn.click();
     el.fileIn.onchange = async () => {
         const files = [...(el.fileIn.files || [])];
@@ -658,6 +874,16 @@ export async function render(root, App) {
         if (!item || exporting) return;
         const a = assets.find(x => x.id === item.dataset.asset);
         if (a) addClipFromAsset(a);
+    };
+    el.anims.onclick = e => {
+        const item = e.target.closest('[data-anim]');
+        if (!item || exporting) return;
+        const spec = ANIMS.find(x => x.type === item.dataset.anim);
+        if (spec) addAnimClip(spec);
+    };
+    el.animParams.oninput = () => {
+        const c = selectedClip();
+        if (c?.kind === 'anim') { c.paramsText = el.animParams.value; drawCanvas(); }
     };
 
     // ── Canvas drag (move, proportional resize, zoom target aim) ─────────
@@ -692,6 +918,7 @@ export async function render(root, App) {
             });
         if (hit) {
             selectedId = hit.id;
+            if (hit.kind === 'anim') setSideTab('anim');
             canvasDrag = { mode: 'move', clip: hit, startX: pt.x, startY: pt.y, origX: hit.x, origY: hit.y };
             renderTimeline();
             drawCanvas();
@@ -714,6 +941,7 @@ export async function render(root, App) {
             const c = clips.find(x => x.id === clipEl.dataset.clip);
             if (!c) return;
             selectedId = c.id;
+            if (c.kind === 'anim') setSideTab('anim');
             if (playing) pause();
             if (currentTime < c.start || currentTime >= c.start + c.duration) currentTime = c.start;
             tlDrag = {
@@ -786,13 +1014,7 @@ export async function render(root, App) {
     // ── Inspector, tabs & toolbar controls ───────────────────────────────
     root.addEventListener('click', e => {
         const tBtn = e.target.closest('[data-tab]');
-        if (!tBtn) return;
-        const tab = tBtn.dataset.tab;
-        root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-        el.paneMedia.hidden = tab !== 'media';
-        el.paneVoice.hidden = tab !== 'voice';
-        el.tabHint.textContent = tab === 'media' ? 'Click to add' : 'Piper TTS';
-        if (tab === 'voice' && !piperCatalogLoaded) loadPiperVoices();
+        if (tBtn) setSideTab(tBtn.dataset.tab);
     });
 
     el.ttsScript.oninput = () => {
@@ -932,7 +1154,7 @@ export async function render(root, App) {
         if (ttsCues.length && !(await prepareTtsAudio())) return;
 
         const total = contentEnd();
-        const hasAudio = clips.some(c => (assetOf(c)?.kind === 'video' || assetOf(c)?.kind === 'audio') && !c.muted) || ttsPlayers.length > 0;
+        const hasAudio = clips.some(c => (clipKind(c) === 'video' || clipKind(c) === 'audio') && !c.muted) || ttsPlayers.length > 0;
         const candidates = hasAudio
             ? [
                 'video/mp4;codecs=avc1.64002A,mp4a.40.2',

@@ -16,9 +16,6 @@ const FONT = '"Segoe UI", system-ui, -apple-system, sans-serif';
 const PIPER_URL = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm';
 const ALLOWED_LANG = /^(en|es|de|pl)(?:[-_]|$)/i;
 
-const ICON_EXPAND = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
-const ICON_COMPRESS = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg>';
-
 const DEFAULT_VOICES = [
     { key: 'en_US-hfc_female-medium',  label: 'English (US) · hfc_female (medium)' },
     { key: 'en_US-hfc_male-medium',    label: 'English (US) · hfc_male (medium)' },
@@ -37,7 +34,7 @@ const ANIMS = [
         type: 'zoom',
         name: 'Screen Zoom',
         duration: 1.5,
-        params: 'zoom: 200\nx: 960\ny: 540\nspeed: 0.4'
+        params: 'zoom: 200\nx: 960\ny: 540\nspeed: 2'
     },
     {
         type: 'border',
@@ -52,10 +49,12 @@ const ANIMS = [
         params: 'text: Click Settings here\nbg: #005A5A\ncolor: #FFFFFF\nsize: 36\nradius: 12\nspeed: 0.4'
     },
     {
-        type: 'list',
-        name: 'Numbered List',
-        duration: 6,
-        params: 'items: Open Settings | Select Folder | Click Start | Render MP4\ndelay: 0.8\nbg: #005A5A\ncolor: #FFFFFF\naccent: #E1A01E\nsize: 34'
+        type: 'title',
+        name: 'Title',
+        duration: 5,
+        x: 500,
+        y: 929,
+        params: 'title: Step 1 · Project Setup\nsubtitle: Configure your working directory\nbg: #005A5A\naccent: #E1A01E\ncolor: #FFFFFF\nspeed: 0.5'
     },
     {
         type: 'spotlight',
@@ -68,14 +67,6 @@ const ANIMS = [
         name: 'Blur / Redact',
         duration: 4,
         params: 'w: 380\nh: 90\nblur: 16\nradius: 10'
-    },
-    {
-        type: 'title',
-        name: 'Title',
-        duration: 5,
-        x: 500,
-        y: 929,
-        params: 'title: Step 1 · Project Setup\nsubtitle: Configure your working directory\nbg: #005A5A\naccent: #E1A01E\ncolor: #FFFFFF\nspeed: 0.5'
     },
     {
         type: 'captions',
@@ -187,14 +178,14 @@ export async function render(root, App) {
                     <span id="ve-title-view" class="banner-title" title="Click to rename">Training Video</span>
                     <input type="text" id="ve-title-input" class="banner-title-input" style="display:none;max-width:220px" spellcheck="false" placeholder="Video name">
                     <select id="ve-files" class="input" style="width:auto;max-width:160px;height:30px;font-size:.75rem;padding:0 8px" title="Saved projects in working directory" hidden></select>
-                    <button class="btn btn-outline btn-sm" id="ve-new" title="New blank project">+ New</button>
+                    <button class="btn btn-outline btn-sm" id="ve-new" title="New blank project">New</button>
                     <button class="btn btn-outline btn-sm" id="ve-allow" title="Allow access to working directory" hidden>Link folder</button>
                 </div>
                 <div class="banner-actions">
                     <span class="banner-status" id="ve-status"></span>
                     <button class="btn btn-outline btn-sm" id="ve-play" title="Play / Pause preview (Space)">Play</button>
                     <button class="btn btn-outline btn-sm" id="ve-stop" title="Stop and rewind to 0s">Stop</button>
-                    <button type="button" class="btn-icon" id="ve-fs" title="Fullscreen preview">${ICON_EXPAND}</button>
+                    <button type="button" class="btn-icon" id="ve-fs" title="Full screen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg></button>
                     <button class="btn btn-primary btn-sm" id="ve-export" title="Render and download 1080p MP4">Render MP4</button>
                 </div>
             </div>
@@ -316,7 +307,7 @@ export async function render(root, App) {
     let playing = false, exporting = false, generatingTts = false, rafId = 0, playOrigin = 0;
     let canvasDrag = null, tlDrag = null;
     let audioCtx = null, speakerGain = null, exportDest = null, activeRecorder = null;
-    let recState = null;   // { mode, rec, stream, startMs, timer }
+    let recState = null;
 
     let ttsCues = [], ttsPlayers = [], ttsRemoved = false;
     const wavCache = new Map();
@@ -542,7 +533,7 @@ export async function render(root, App) {
         const scale = Math.max(1.05, Math.min(4, num(p.zoom, 200) / 100));
         const x = Math.min(W, Math.max(0, num(p.x, W / 2)));
         const y = Math.min(H, Math.max(0, num(p.y, H / 2)));
-        const speed = Math.max(0.05, num(p.speed, 0.4));
+        const speed = Math.max(0.05, num(p.speed, 2));
         return { scale, x, y, speed };
     }
 
@@ -594,28 +585,12 @@ export async function render(root, App) {
             const maxw = Math.max(300, num(p.maxw, 1400));
             return { w: maxw, h: Math.round(size * 2.2), p, size, maxw };
         }
-        if (c.animType === 'label') {
-            const size = Math.max(14, num(p.size, 36));
-            ctx.save();
-            ctx.font = `600 ${size}px ${FONT}`;
-            const tw = ctx.measureText(p.text || 'Label').width;
-            ctx.restore();
-            return { w: Math.max(120, tw + 56), h: size + 32, p };
-        }
-        const items = (p.items || '').split('|').map(s => s.trim()).filter(Boolean);
-        const list = items.length ? items : ['Item 1'];
-        const size = Math.max(14, num(p.size, 34));
-        const rowH = size * 1.75, gap = 12, pad = 16;
+        const size = Math.max(14, num(p.size, 36));
         ctx.save();
         ctx.font = `600 ${size}px ${FONT}`;
-        const maxW = list.reduce((m, it) => Math.max(m, ctx.measureText(it).width), 0);
+        const tw = ctx.measureText(p.text || 'Label').width;
         ctx.restore();
-        const badge = size * 1.15;
-        return {
-            w: Math.max(260, maxW + badge + pad * 2 + 24),
-            h: list.length * rowH + Math.max(0, list.length - 1) * gap,
-            p, list, size, rowH, gap, pad, badge
-        };
+        return { w: Math.max(120, tw + 56), h: size + 32, p };
     }
 
     function activeCaptionText(t) {
@@ -742,42 +717,6 @@ export async function render(root, App) {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(m.p.text || 'Label', 0, 1 * s);
-        } else {
-            const delay = Math.max(0, num(m.p.delay, 0.8));
-            const bg = m.p.bg || '#005A5A';
-            const fg = m.p.color || '#FFFFFF';
-            const accent = m.p.accent || '#E1A01E';
-            const size = m.size * s, rowH = m.rowH * s, gap = m.gap * s, pad = m.pad * s, badge = m.badge * s;
-
-            m.list.forEach((item, idx) => {
-                const startAt = idx * delay;
-                if (lt < startAt) return;
-                const u = ease(Math.min(1, (lt - startAt) / 0.35));
-                const ry = y + idx * (rowH + gap);
-                const rx = x + (1 - u) * 24 * s;
-                ctx.globalAlpha = u * outro * alphaMul;
-
-                ctx.fillStyle = bg;
-                roundRectPath(ctx, rx, ry, w, rowH, 10 * s);
-                ctx.fill();
-
-                const bx = rx + pad + badge / 2, by = ry + rowH / 2;
-                ctx.fillStyle = accent;
-                ctx.beginPath();
-                ctx.arc(bx, by, badge / 2, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = '#012D2C';
-                ctx.font = `700 ${Math.round(size * 0.72)}px ${FONT}`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(String(idx + 1), bx, by + 1 * s);
-
-                ctx.fillStyle = fg;
-                ctx.font = `600 ${size}px ${FONT}`;
-                ctx.textAlign = 'left';
-                ctx.fillText(item, rx + pad + badge + 14 * s, by + 1 * s);
-            });
         }
         ctx.restore();
     }
@@ -1719,8 +1658,7 @@ export async function render(root, App) {
         const isFs = document.fullscreenElement === el.stage;
         el.stage.style.background = isFs ? '#000' : 'var(--surface-card)';
         el.fs.classList.toggle('active', isFs);
-        el.fs.innerHTML = isFs ? ICON_COMPRESS : ICON_EXPAND;
-        el.fs.title = isFs ? 'Exit fullscreen' : 'Fullscreen preview';
+        el.fs.title = isFs ? 'Exit full screen' : 'Full screen';
         drawCanvas();
     };
     document.addEventListener('fullscreenchange', onFsChange);
